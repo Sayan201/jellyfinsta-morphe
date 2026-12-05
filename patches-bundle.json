@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T20:41:00",
-  "description": "## [3.12.0-dev.9](https://github.com/Sayan201/piko/releases/tag/v3.12.0-dev.9) (2026-12-05)\n\n### ✨ New Features\n\n* **Instagram:** Add Liquid glass navigation dock patch",
-  "download_url": "https://github.com/Sayan201/piko/releases/download/v3.12.0-dev.9/patches-3.12.0-dev.9.mpp",
-  "signature_download_url": "https://github.com/Sayan201/piko/releases/download/v3.12.0-dev.9/patches-3.12.0-dev.9.mpp.asc",
-  "version": "3.12.0-dev.9"
+  "created_at": "2026-12-05T20:51:00",
+  "description": "## [3.12.0-dev.10](https://github.com/Sayan201/piko/releases/tag/v3.12.0-dev.10) (2026-12-05)\n\n### ✨ New Features\n\n* **Instagram:** Add Liquid glass navigation dock patch (fix tab bar color fingerprint)",
+  "download_url": "https://github.com/Sayan201/piko/releases/download/v3.12.0-dev.10/patches-3.12.0-dev.10.mpp",
+  "signature_download_url": "https://github.com/Sayan201/piko/releases/download/v3.12.0-dev.10/patches-3.12.0-dev.10.mpp.asc",
+  "version": "3.12.0-dev.10"
 }
