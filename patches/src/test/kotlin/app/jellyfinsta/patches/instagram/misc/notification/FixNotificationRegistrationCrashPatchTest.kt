@@ -62,7 +62,7 @@ class FixNotificationRegistrationCrashPatchTest {
     fun `skips cleanly when another patch already loaded FLAG_IMMUTABLE and no free registers remain`() {
         val method =
             makeMethod(
-                registers = 5, // v0..v3 live in call, v4 = p0 (this) -> zero free registers
+                registers = 4, // v0..v3 all used in call -> zero free registers
                 smali = """
                     const/4 v0, 0x0
                     const/4 v1, 0x0
@@ -83,7 +83,7 @@ class FixNotificationRegistrationCrashPatchTest {
     fun `skips cleanly instead of crashing when no free register exists`() {
         val method =
             makeMethod(
-                registers = 5, // v0..v3 used at call, v4 = p0 (this) -> zero free registers
+                registers = 4, // v0..v3 all used in call -> zero free registers
                 smali = """
                     const/4 v0, 0x0
                     const/4 v1, 0x0
