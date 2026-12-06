@@ -1,5 +1,5 @@
 android {
-    namespace = "app.morphe.extension.instagram"
+    namespace = "app.jellyfinsta.extension.instagram"
 
     defaultConfig {
         minSdk = 26

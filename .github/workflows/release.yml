@@ -54,5 +54,5 @@ jobs:
         if: steps.release.outputs.new_release_published == 'true'
         uses: actions/attest-build-provenance@v3
         with:
-          subject-name: 'Piko Patches ${{ steps.release.outputs.new_release_git_tag }}'
+          subject-name: 'Jellyfinsta Patches ${{ steps.release.outputs.new_release_git_tag }}'
           subject-path: patches/build/libs/patches-*.mpp
