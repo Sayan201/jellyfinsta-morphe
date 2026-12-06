@@ -5,12 +5,26 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Before;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
 import java.lang.reflect.Field;
 import java.util.Map;
 
+import app.morphe.extension.shared.Utils;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 30, manifest = Config.NONE)
 public class OverrideMobileConfigBooleanFlagPatchTest {
+
+    @Before
+    public void setUp() {
+        Utils.setContext(RuntimeEnvironment.getApplication());
+    }
 
     @Test
     public void extracts12BitAnd16BitFlagIds() {
