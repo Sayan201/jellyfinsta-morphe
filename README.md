@@ -39,6 +39,27 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 ## ⚙️ Patch Details
 
 <!-- PATCHES_START EXPANDED -->
+> **[v3.13.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+<details open>
+<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;6 patches</summary>
+<br>
+
+**🎯 Supported versions:**
+
+| 456.0.0.53.78 |
+| :---: |
+
+| 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
+|----------|----------------|-----------|
+| [Bypass signature check](#bypass-signature-check) |  |  |
+| [Clone](#clone) | Changes the package name and the app name. This allows you to install the patched app alongside the original Instagram app.<br>Caution: Do not select the official Morphe's "Change package name" universal patch. | • Package name<br>• App name |
+| [Hide Instants](#hide-instants) | Hides Instants from DMs page. |  |
+| [Hide Threads profile button](#hide-threads-profile-button) | Hides the Threads button from the profile page action bar (top right of the profile page). |  |
+| [Hide ads](#hide-ads) |  |  |
+| [Liquid glass navigation dock](#liquid-glass-navigation-dock) | Replaces Instagram's bottom navigation bar across all tabs with translucent liquid glass and an animated selection droplet |  |
+
+</details>
+
 <!-- PATCHES_END -->
 
 ## 🙏 Credits
