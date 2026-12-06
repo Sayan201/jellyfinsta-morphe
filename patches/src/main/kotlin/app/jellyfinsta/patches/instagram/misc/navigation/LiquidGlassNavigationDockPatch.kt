@@ -35,6 +35,7 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val EXTENSION = "$PATCHES_DESCRIPTOR/navigation/LiquidGlassDock;"
+private const val OBJECT = "Ljava/lang/Object;"
 private const val VIEW = "Landroid/view/View;"
 private const val DRAWABLE = "Landroid/graphics/drawable/Drawable;"
 private const val ACTIVITY = "Landroid/app/Activity;"
@@ -99,6 +100,55 @@ private object UpdateFloatingGradientFingerprint : Fingerprint(
     filters = listOf(
         methodCall(definingClass = "Landroid/graphics/drawable/GradientDrawable;", name = "setOrientation"),
     ),
+)
+
+private object SetTabBarVisibilityFingerprint : Fingerprint(
+    classFingerprint = ApplyTabBarStyleFingerprint,
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
+    parameters = listOf(ACTIVITY, "I"),
+    returnType = "V",
+    filters = listOf(
+        methodCall(returnType = "V", parameters = listOf("I")),
+    ),
+)
+
+private object SetNativeTabBarVisibilityBridgeFingerprint : Fingerprint(
+    definingClass = EXTENSION,
+    name = "setNativeTabBarVisibility",
+    parameters = listOf(ACTIVITY, "I"),
+    returnType = "V",
+)
+
+private object SettingsScreenFragmentFingerprint : Fingerprint(
+    strings = listOf("SettingsScreenFragment"),
+)
+
+private object SettingsScreenOnViewCreatedFingerprint : Fingerprint(
+    classFingerprint = SettingsScreenFragmentFingerprint,
+    name = "onViewCreated",
+    parameters = listOf(VIEW, "Landroid/os/Bundle;"),
+    returnType = "V",
+)
+
+private object SettingsScreenOnResumeFingerprint : Fingerprint(
+    classFingerprint = SettingsScreenFragmentFingerprint,
+    name = "onResume",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object IgFragmentOnDestroyFingerprint : Fingerprint(
+    strings = listOf("IgFragment.onDestroy"),
+    name = "onDestroy",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object IgTabHostFragmentOnResumeFingerprint : Fingerprint(
+    strings = listOf("IgTabHostFragment.onResume"),
+    name = "onResume",
+    parameters = listOf(),
+    returnType = "V",
 )
 
 private object DefaultMainTabClassFingerprint : Fingerprint(
@@ -350,6 +400,46 @@ internal fun installSelectedTabPillFilter(
     )
 }
 
+internal fun installSetNativeTabBarVisibilityBridge(
+    bridgeMethod: MutableMethod,
+    targetMethod: MutableMethod,
+) {
+    val actReg = parameterRegisterStart(bridgeMethod)
+    val visReg = actReg + 1
+
+    bridgeMethod.addInstructions(
+        0,
+        """
+        invoke-static/range {v$actReg .. v$visReg}, ${targetMethod.definingClass}->${targetMethod.name}(${ACTIVITY}I)V
+        return-void
+        """.trimIndent(),
+    )
+}
+
+internal fun installSettingsScreenOpenedHook(method: MutableMethod) {
+    val thisReg = parameterRegisterStart(method)
+    method.addInstructions(
+        0,
+        "invoke-static/range {v$thisReg .. v$thisReg}, $EXTENSION->onSettingsScreenOpened($OBJECT)V",
+    )
+}
+
+internal fun installSettingsScreenDestroyedHook(method: MutableMethod) {
+    val thisReg = parameterRegisterStart(method)
+    method.addInstructions(
+        0,
+        "invoke-static/range {v$thisReg .. v$thisReg}, $EXTENSION->onSettingsScreenDestroyed($OBJECT)V",
+    )
+}
+
+internal fun installTabHostResumedHook(method: MutableMethod) {
+    val thisReg = parameterRegisterStart(method)
+    method.addInstructions(
+        0,
+        "invoke-static/range {v$thisReg .. v$thisReg}, $EXTENSION->onTabHostResumed($OBJECT)V",
+    )
+}
+
 @Suppress("unused")
 val liquidGlassNavigationDockPatch =
     patch(
@@ -380,6 +470,24 @@ val liquidGlassNavigationDockPatch =
             }
             ReelsAttachedScrubberFingerprint.matchOrNull()?.let {
                 installReelsBottomDimenHook(it.method, it.instructionMatches.first().index)
+            }
+            SetTabBarVisibilityFingerprint.matchOrNull()?.let { target ->
+                installSetNativeTabBarVisibilityBridge(
+                    SetNativeTabBarVisibilityBridgeFingerprint.method,
+                    target.method,
+                )
+            }
+            SettingsScreenOnViewCreatedFingerprint.matchOrNull()?.let {
+                installSettingsScreenOpenedHook(it.method)
+            }
+            SettingsScreenOnResumeFingerprint.matchOrNull()?.let {
+                installSettingsScreenOpenedHook(it.method)
+            }
+            IgFragmentOnDestroyFingerprint.matchOrNull()?.let {
+                installSettingsScreenDestroyedHook(it.method)
+            }
+            IgTabHostFragmentOnResumeFingerprint.matchOrNull()?.let {
+                installTabHostResumedHook(it.method)
             }
             enableSettings("liquidGlassDock")
         }

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -21,6 +22,7 @@ import android.widget.LinearLayout;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
@@ -39,6 +41,7 @@ public class LiquidGlassDockTest {
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
         Utils.setContext(context);
+        LiquidGlassDock.clearSettingsTrackingForTest();
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         SharedPref.setStringPref(Settings.LIQUID_GLASS_DOCK_HEIGHT.key, "100");
@@ -244,6 +247,55 @@ public class LiquidGlassDockTest {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
         tabBar.setVisibility(View.GONE);
         assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+    }
+
+    @Test
+    public void hidesDockWhileSettingsScreenIsActiveAndRestoresWhenDestroyed() {
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout root = new FrameLayout(activity);
+        LinearLayout tabBar = new LinearLayout(activity);
+        tabBar.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 196));
+        tabBar.setBackground(new InsetDrawable(new ColorDrawable(0xFF191C1F), 16, 12, 16, 24));
+        root.addView(tabBar);
+        activity.setContentView(root);
+
+        LiquidGlassDock.onFloatingTabBarStyled(activity, tabBar);
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
+        assertFalse(LiquidGlassDock.isSettingsHiddenFor(activity));
+
+        Object profileTabHost = new Object();
+        Object homeTabHost = new Object();
+        Object settingsRoot = new Object();
+        Object settingsSub = new Object();
+
+        LiquidGlassDock.onSettingsScreenOpened(settingsRoot, profileTabHost, activity);
+        assertTrue(LiquidGlassDock.isSettingsHiddenFor(activity));
+        assertEquals(View.GONE, tabBar.getVisibility());
+
+        // Restyling while on settings keeps the dock hidden
+        LiquidGlassDock.onFloatingTabBarStyled(activity, tabBar);
+        assertEquals(View.GONE, tabBar.getVisibility());
+
+        // Nested settings screen keeps dock hidden; popping child keeps root hidden
+        LiquidGlassDock.onSettingsScreenOpened(settingsSub, profileTabHost, activity);
+        LiquidGlassDock.onSettingsScreenDestroyed(settingsSub);
+        assertTrue(LiquidGlassDock.isSettingsHiddenFor(activity));
+        assertEquals(View.GONE, tabBar.getVisibility());
+
+        // Switching to a different tab host unhides dock; returning to profile tab hides it again
+        LiquidGlassDock.onTabHostResumed(homeTabHost, activity);
+        assertFalse(LiquidGlassDock.isSettingsHiddenFor(activity));
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
+
+        LiquidGlassDock.onTabHostResumed(profileTabHost, activity);
+        assertTrue(LiquidGlassDock.isSettingsHiddenFor(activity));
+        assertEquals(View.GONE, tabBar.getVisibility());
+
+        // Popping root settings restores the dock
+        LiquidGlassDock.onSettingsScreenDestroyed(settingsRoot);
+        assertFalse(LiquidGlassDock.isSettingsHiddenFor(activity));
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
     }
 
     @Test

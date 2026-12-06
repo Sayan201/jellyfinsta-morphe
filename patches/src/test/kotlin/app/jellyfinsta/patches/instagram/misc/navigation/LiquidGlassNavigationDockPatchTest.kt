@@ -32,6 +32,25 @@ class LiquidGlassNavigationDockPatchTest {
         ),
     ).apply { addInstructions(0, body) }
 
+    private fun instanceMethod(
+        definingClass: String,
+        name: String,
+        params: List<String>,
+        registers: Int,
+        body: String,
+    ) = MutableMethod(
+        ImmutableMethod(
+            definingClass,
+            name,
+            params.map { ImmutableMethodParameter(it, emptySet(), null) },
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
+            emptySet(),
+            emptySet(),
+            ImmutableMethodImplementation(registers, emptyList(), emptyList(), emptyList()),
+        ),
+    ).apply { addInstructions(0, body) }
+
     @Test
     fun `color update hook guards entry and skips fallback when handled`() {
         val method = staticMethod(
@@ -63,5 +82,43 @@ class LiquidGlassNavigationDockPatchTest {
         val calls = method.implementation!!.instructions
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(calls.any { it.name == "shouldSuppressFloatingGradient" })
+    }
+
+    @Test
+    fun `settings screen hooks work on minimal 2-register instance methods and bridge visibility`() {
+        val bridge = staticMethod(
+            name = "setNativeTabBarVisibility",
+            params = listOf("Landroid/app/Activity;", "I"),
+            registers = 4,
+            body = "return-void",
+        )
+        val target = staticMethod(
+            name = "setTabBarVisibility",
+            params = listOf("Landroid/app/Activity;", "I"),
+            registers = 2,
+            body = "return-void",
+        )
+        installSetNativeTabBarVisibilityBridge(bridge, target)
+        val bridgeCalls = bridge.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(bridgeCalls.any { it.definingClass == "Lfixture/MainTabUtil;" && it.name == "setTabBarVisibility" })
+
+        val onResume = instanceMethod("Lfixture/SettingsScreenFragment;", "onResume", emptyList(), 2, "return-void")
+        installSettingsScreenOpenedHook(onResume)
+        val openCalls = onResume.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(openCalls.any { it.name == "onSettingsScreenOpened" })
+
+        val onDestroy = instanceMethod("Lfixture/IgFragment;", "onDestroy", emptyList(), 2, "return-void")
+        installSettingsScreenDestroyedHook(onDestroy)
+        val destroyCalls = onDestroy.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(destroyCalls.any { it.name == "onSettingsScreenDestroyed" })
+
+        val tabOnResume = instanceMethod("Lfixture/IgTabHostFragment;", "onResume", emptyList(), 2, "return-void")
+        installTabHostResumedHook(tabOnResume)
+        val tabCalls = tabOnResume.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(tabCalls.any { it.name == "onTabHostResumed" })
     }
 }

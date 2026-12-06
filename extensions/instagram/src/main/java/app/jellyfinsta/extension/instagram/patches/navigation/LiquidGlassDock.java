@@ -43,10 +43,12 @@ import android.view.WindowInsets;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.fragment.app.Fragment;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -68,12 +70,25 @@ public final class LiquidGlassDock {
     private static final long LITHO_DIMEN_PX_TAG = 0x7ff9000000000000L;
 
     private static final WeakHashMap<View, DockController> CONTROLLERS = new WeakHashMap<>();
+    private static final WeakHashMap<Object, SettingsScreenEntry> ACTIVE_SETTINGS_SCREENS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, WeakReference<Object>> ACTIVE_TAB_HOSTS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> SETTINGS_HIDDEN_BY_DOCK = new WeakHashMap<>();
     private static final AtomicBoolean ACTIVITY_TRACKER_REGISTERED = new AtomicBoolean(false);
     private static volatile WeakReference<View> lastTabBarRef;
     private static volatile WeakReference<Activity> lastDockActivityRef;
     private static volatile WeakReference<Activity> resumedActivityRef;
     private static volatile int lastDockLiftFromBottomPx = 0;
     private static volatile float lastDensity = 3f;
+
+    private static final class SettingsScreenEntry {
+        final WeakReference<Activity> activityRef;
+        final WeakReference<Object> tabHostRef;
+
+        SettingsScreenEntry(@Nullable Activity activity, @Nullable Object tabHost) {
+            this.activityRef = new WeakReference<>(activity);
+            this.tabHostRef = new WeakReference<>(tabHost);
+        }
+    }
 
     private static int cachedGradientId = -1;
     private static int cachedShadowId = -1;
@@ -237,12 +252,159 @@ public final class LiquidGlassDock {
             DockController controller = getOrCreateController(tabBar);
             controller.captureBaselineIfNeeded(tabBar);
             controller.attach(activity, tabBar);
+            if (isSettingsHiddenFor(activity)) {
+                SETTINGS_HIDDEN_BY_DOCK.put(activity, Boolean.TRUE);
+                if (tabBar.getVisibility() != View.GONE) {
+                    tabBar.setVisibility(View.GONE);
+                }
+                hideShadowAndGradient(tabBar);
+                return;
+            }
             controller.applyConfigAndLayout(tabBar, readConfig());
             ensureFullBleedContainers(activity, tabBar);
             stripExistingTabItemPills(tabBar, controller);
         } catch (Throwable t) {
             Logger.printException(() -> "LiquidGlassDock: onFloatingTabBarStyled failed", t);
         }
+    }
+
+    public static void setNativeTabBarVisibility(@Nullable Activity activity, int visibility) {
+        if (activity == null) return;
+        int tabBarId = resolveTabBarId();
+        View tabBar = tabBarId != 0 ? activity.findViewById(tabBarId) : null;
+        if (tabBar != null && tabBar.getVisibility() != visibility) {
+            tabBar.setVisibility(visibility);
+        }
+    }
+
+    public static void onSettingsScreenOpened(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment) || !Pref.liquidGlassDock()) {
+            return;
+        }
+        Fragment fragment = (Fragment) fragmentObj;
+        onSettingsScreenOpened(fragment, fragment.getParentFragment(), fragment.getActivity());
+    }
+
+    static void onSettingsScreenOpened(
+            @Nullable Object fragment,
+            @Nullable Object parentFragment,
+            @Nullable Activity activity
+    ) {
+        if (fragment == null || activity == null || !Pref.liquidGlassDock()) return;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            if (parentFragment != null) {
+                ACTIVE_TAB_HOSTS.put(activity, new WeakReference<>(parentFragment));
+            }
+            ACTIVE_SETTINGS_SCREENS.put(fragment, new SettingsScreenEntry(activity, parentFragment));
+        }
+        syncSettingsTabBarVisibility(activity);
+    }
+
+    public static void onSettingsScreenDestroyed(@Nullable Object fragment) {
+        if (fragment == null) return;
+        Activity activity;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            SettingsScreenEntry removed = ACTIVE_SETTINGS_SCREENS.remove(fragment);
+            if (removed == null) return;
+            activity = removed.activityRef.get();
+        }
+        if (activity != null) {
+            syncSettingsTabBarVisibility(activity);
+        }
+    }
+
+    public static void onTabHostResumed(@Nullable Object tabHostObj) {
+        if (!(tabHostObj instanceof Fragment) || !Pref.liquidGlassDock()) {
+            return;
+        }
+        Fragment tabHost = (Fragment) tabHostObj;
+        onTabHostResumed(tabHost, tabHost.getActivity());
+    }
+
+    static void onTabHostResumed(@Nullable Object tabHost, @Nullable Activity activity) {
+        if (tabHost == null || activity == null || !Pref.liquidGlassDock()) return;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            ACTIVE_TAB_HOSTS.put(activity, new WeakReference<>(tabHost));
+        }
+        syncSettingsTabBarVisibility(activity);
+    }
+
+    static boolean isSettingsHiddenFor(@Nullable Activity activity) {
+        if (activity == null || !Pref.liquidGlassDock()) return false;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            if (ACTIVE_SETTINGS_SCREENS.isEmpty()) return false;
+            WeakReference<Object> activeTabHostRef = ACTIVE_TAB_HOSTS.get(activity);
+            Object activeTabHost = activeTabHostRef != null ? activeTabHostRef.get() : null;
+            for (SettingsScreenEntry entry : ACTIVE_SETTINGS_SCREENS.values()) {
+                if (entry == null || entry.activityRef.get() != activity) continue;
+                Object entryTabHost = entry.tabHostRef.get();
+                if (entryTabHost == null || activeTabHost == null || entryTabHost == activeTabHost) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static void clearSettingsTrackingForTest() {
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            ACTIVE_SETTINGS_SCREENS.clear();
+            ACTIVE_TAB_HOSTS.clear();
+            SETTINGS_HIDDEN_BY_DOCK.clear();
+        }
+    }
+
+    private static void syncSettingsTabBarVisibility(@Nullable Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        boolean shouldHide = isSettingsHiddenFor(activity);
+        try {
+            if (shouldHide) {
+                SETTINGS_HIDDEN_BY_DOCK.put(activity, Boolean.TRUE);
+                setNativeTabBarVisibility(activity, View.GONE);
+                View tabBar = findTrackedTabBarFor(activity);
+                if (tabBar != null) {
+                    if (tabBar.getVisibility() != View.GONE) {
+                        tabBar.setVisibility(View.GONE);
+                    }
+                    hideShadowAndGradient(tabBar);
+                }
+            } else if (Boolean.TRUE.equals(SETTINGS_HIDDEN_BY_DOCK.remove(activity))) {
+                setNativeTabBarVisibility(activity, View.VISIBLE);
+                View tabBar = findTrackedTabBarFor(activity);
+                if (tabBar != null) {
+                    if (tabBar.getVisibility() != View.VISIBLE) {
+                        tabBar.setVisibility(View.VISIBLE);
+                    }
+                    DockController controller = CONTROLLERS.get(tabBar);
+                    if (controller != null) {
+                        controller.applyConfigAndLayout(tabBar, readConfig());
+                    }
+                    ensureFullBleedContainers(activity, tabBar);
+                    tabBar.invalidate();
+                }
+            }
+        } catch (Throwable t) {
+            Logger.printException(() -> "LiquidGlassDock: syncSettingsTabBarVisibility failed", t);
+        }
+    }
+
+    @Nullable
+    private static View findTrackedTabBarFor(@Nullable Activity activity) {
+        for (Map.Entry<View, DockController> entry : CONTROLLERS.entrySet()) {
+            DockController controller = entry.getValue();
+            if (controller != null && controller.activityRef.get() == activity) {
+                return entry.getKey();
+            }
+        }
+        View lastTabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
+        if (lastTabBar != null) {
+            Activity dockActivity = lastDockActivityRef != null ? lastDockActivityRef.get() : null;
+            if (dockActivity == activity || unwrapActivity(lastTabBar.getContext()) == activity) {
+                return lastTabBar;
+            }
+        }
+        int tabBarId = resolveTabBarId();
+        return (activity != null && tabBarId != 0) ? activity.findViewById(tabBarId) : null;
     }
 
     public static void refreshAllControllers() {
@@ -578,7 +740,12 @@ public final class LiquidGlassDock {
             public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle outState) {}
 
             @Override
-            public void onActivityDestroyed(@NonNull Activity activity) {}
+            public void onActivityDestroyed(@NonNull Activity activity) {
+                synchronized (ACTIVE_SETTINGS_SCREENS) {
+                    ACTIVE_TAB_HOSTS.remove(activity);
+                    SETTINGS_HIDDEN_BY_DOCK.remove(activity);
+                }
+            }
         });
     }
 
@@ -1122,6 +1289,16 @@ public final class LiquidGlassDock {
         public boolean onPreDraw() {
             View tabBar = tabBarRef.get();
             if (tabBar == null || isRecording) return true;
+            Activity preDrawActivity = activityRef.get();
+            if (preDrawActivity == null) {
+                preDrawActivity = unwrapActivity(tabBar.getContext());
+            }
+            if (isSettingsHiddenFor(preDrawActivity)) {
+                if (tabBar.getVisibility() != View.GONE) {
+                    tabBar.setVisibility(View.GONE);
+                }
+                return true;
+            }
             if (tabBar.getVisibility() != View.VISIBLE || tabBar.getAlpha() <= 0.01f) {
                 return true;
             }
