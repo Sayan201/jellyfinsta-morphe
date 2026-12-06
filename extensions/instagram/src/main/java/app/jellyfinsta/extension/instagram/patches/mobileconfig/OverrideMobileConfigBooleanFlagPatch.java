@@ -32,10 +32,9 @@ public final class OverrideMobileConfigBooleanFlagPatch {
     // Injection point
     public static Boolean overrideBooleanFlag(
             long mobileConfigSpecifier,
-            String mobileConfigCategoryId,
-            String mobileConfigFlagId
+            int mobileConfigCategoryId
     ) {
-        String configId = mobileConfigCategoryId + "::" + mobileConfigFlagId;
+        String configId = mobileConfigCategoryId + "::" + getMobileConfigFlagId(mobileConfigSpecifier);
         Boolean override = OVERRIDES.getOrDefault(configId, null);
         if (override != null) {
             Logger.printInfo(() -> "Overriding flag " + configId + " -> " + override + ". Original config: " + mobileConfigSpecifier);
