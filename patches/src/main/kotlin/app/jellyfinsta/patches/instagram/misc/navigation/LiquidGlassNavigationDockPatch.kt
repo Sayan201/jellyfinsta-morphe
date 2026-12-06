@@ -120,7 +120,9 @@ private object SetNativeTabBarVisibilityBridgeFingerprint : Fingerprint(
 )
 
 private object SettingsScreenFragmentFingerprint : Fingerprint(
-    strings = listOf("SettingsScreenFragment"),
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
+    parameters = listOf("L", "Ljava/lang/String;"),
+    strings = listOf("screen_id", "entry_point"),
 )
 
 private object SettingsScreenOnViewCreatedFingerprint : Fingerprint(
@@ -477,11 +479,13 @@ val liquidGlassNavigationDockPatch =
                     target.method,
                 )
             }
-            SettingsScreenOnViewCreatedFingerprint.matchOrNull()?.let {
-                installSettingsScreenOpenedHook(it.method)
-            }
-            SettingsScreenOnResumeFingerprint.matchOrNull()?.let {
-                installSettingsScreenOpenedHook(it.method)
+            if (SettingsScreenFragmentFingerprint.matchOrNull() != null) {
+                SettingsScreenOnViewCreatedFingerprint.matchOrNull()?.let {
+                    installSettingsScreenOpenedHook(it.method)
+                }
+                SettingsScreenOnResumeFingerprint.matchOrNull()?.let {
+                    installSettingsScreenOpenedHook(it.method)
+                }
             }
             IgFragmentOnDestroyFingerprint.matchOrNull()?.let {
                 installSettingsScreenDestroyedHook(it.method)
