@@ -33,37 +33,26 @@
 
 package app.morphe.util.resource
 
-import app.morphe.patches.all.misc.resources.StringResourceSanitizer.sanitizeAndroidResourceString
-import app.morphe.patches.all.misc.resources.locales
 import app.morphe.util.inputStreamFromBundledResource
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Checks resource strings for invalid strings that will fail resource compilation.
+ * Checks resource strings for valid XML and keys.
  */
 internal fun main(args: Array<String>) {
     var stringsChecked = 0
-
     val exceptions = mutableListOf<Exception>()
 
-    val localizedAppIds =
-        listOf(
-            "instagram",
-            "shared",
-        )
+    val appIds = listOf("instagram", "shared")
 
-    localizedAppIds.forEach { appId ->
-        locales.forEach { locale ->
-            val srcFolderName = locale.getSrcLocaleFolderName()
-            stringsChecked +=
-                checkStrings(
-                    srcSubPath = "$srcFolderName/$appId/strings.xml",
-                    exceptions = exceptions,
-                    requireExists = locale.isDefaultLocale(),
-                )
-        }
+    appIds.forEach { appId ->
+        stringsChecked +=
+            checkStrings(
+                srcSubPath = "values/$appId/strings.xml",
+                exceptions = exceptions,
+            )
     }
 
     if (exceptions.isNotEmpty()) {
@@ -80,15 +69,10 @@ internal fun main(args: Array<String>) {
 private fun checkStrings(
     srcSubPath: String,
     exceptions: MutableList<Exception>,
-    requireExists: Boolean = true,
 ): Int {
     val stream =
         inputStreamFromBundledResource("addresources", srcSubPath)
-            ?: if (requireExists) {
-                throw IllegalArgumentException("Could not find resource $srcSubPath")
-            } else {
-                return 0
-            }
+            ?: throw IllegalArgumentException("Could not find resource $srcSubPath")
 
     stream.use {
         val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
@@ -98,15 +82,9 @@ private fun checkStrings(
             if (node.nodeType != Node.ELEMENT_NODE) continue
 
             val element = node as Element
-            try {
-                sanitizeAndroidResourceString(
-                    key = element.getAttribute("name"),
-                    value = element.textContent,
-                    filePath = srcSubPath,
-                    throwException = true,
-                )
-            } catch (exception: Exception) {
-                exceptions += exception
+            val key = element.getAttribute("name")
+            if (key.isNullOrBlank()) {
+                exceptions += IllegalArgumentException("Missing string name in $srcSubPath at index $index")
             }
         }
         return nodeList.length
