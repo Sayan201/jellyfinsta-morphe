@@ -39,7 +39,7 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 ## ⚙️ Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.13.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+> **[v3.13.1](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.1)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
 <details open>
 <summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;6 patches</summary>
 <br>

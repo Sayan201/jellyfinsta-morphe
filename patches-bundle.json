@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T17:44:09",
-  "description": "## [3.13.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.0) (2026-12-06)\n\n### ✨ Jellyfinsta Morphe\n\n* **Rebrand & Isolation:** Rebranded bundle to **Jellyfinsta** (`app.jellyfinsta`, author `Sayan201`) targeting **Instagram `456.0.0.53.78`**, with isolated `app.jellyfinsta.extension.*` package, `jellyfinsta_settings` preferences, and **Jellyfinsta settings** profile/shortcut entry so it works seamlessly both standalone and alongside `crimera/piko` in Morphe Expert Mode.\n* **Liquid glass navigation dock (`default = true`):** Translucent AGSL refraction / RenderEffect blur bottom navigation dock, spring droplet indicator, floating lower capsule & edge-to-edge modes, and Reels UI/seekbar lift.\n* **Instagram 456.0.0.53.78 Patch Set:**\n  * `Bypass signature check` (`default = true`)\n  * `Clone` (`default = false`, default package `com.instagram.android.jellyfinsta`, default app name `Jellyfinsta`)\n  * `Hide Instants` (`default = false`)\n  * `Hide Threads profile button` (`default = false`)\n  * `Hide ads` (`default = true`, combining `Is ad pod` hook, feed/async ad filters, and verified `456.0.0.53.78` story midcard flags)\n",
-  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.13.0/patches-3.13.0.mpp",
+  "created_at": "2026-12-06T18:04:00",
+  "description": "## [3.13.1](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.1) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **Instagram:** Make `FixNotificationRegistrationCrashPatch` idempotent and guard zero-free-register `IllegalArgumentException` so `Liquid glass navigation dock` (`SettingsPatch`) patches cleanly alongside `crimera/piko` in Morphe Expert Mode.\n",
+  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.13.1/patches-3.13.1.mpp",
   "signature_download_url": null,
-  "version": "3.13.0"
+  "version": "3.13.1"
 }
