@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T18:04:00",
-  "description": "## [3.13.1](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.1) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **Instagram:** Make `FixNotificationRegistrationCrashPatch` idempotent and guard zero-free-register `IllegalArgumentException` so `Liquid glass navigation dock` (`SettingsPatch`) patches cleanly alongside `crimera/piko` in Morphe Expert Mode.\n",
-  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.13.1/patches-3.13.1.mpp",
+  "created_at": "2026-12-06T18:35:00",
+  "description": "## [3.13.2](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.2) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **Liquid glass navigation dock:** Hide the bottom navigation dock/capsule when Instagram's Settings and activity screens (`SettingsScreenFragment` and pushed sub-screens) are active, and restore it automatically when returning to the Profile tab or switching tabs.\n",
+  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.13.2/patches-3.13.2.mpp",
   "signature_download_url": null,
-  "version": "3.13.1"
+  "version": "3.13.2"
 }
