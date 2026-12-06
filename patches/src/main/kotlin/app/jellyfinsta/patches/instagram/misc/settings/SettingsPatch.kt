@@ -30,8 +30,6 @@ import app.morphe.patcher.resourceLiteral
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.smali.ExternalLabel
-import app.morphe.patches.all.misc.resources.addAppResources
-import app.morphe.patches.all.misc.resources.addResourcesPatch
 import app.morphe.util.indexOfFirstInstructionOrThrow
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -82,11 +80,8 @@ val settingsPatch =
             fixNotificationRegistrationCrashPatch,
             profileInfoEntity,
             instagramButtonEntity,
-            addResourcesPatch,
         )
         execute {
-            addAppResources("shared")
-            addAppResources("instagram")
             enableSettings("addSettings")
 
             for (fingerprint in listOf(IgFragmentActivityOnCreate, IgFragmentActivityOnResume)) {

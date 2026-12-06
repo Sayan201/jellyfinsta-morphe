@@ -11,13 +11,44 @@ import app.morphe.patcher.patch.packageMetadata
 import app.morphe.patcher.patch.patch
 import app.morphe.util.ResourceGroup
 import app.morphe.util.copyResources
+import app.morphe.util.inputStreamFromBundledResource
 import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
 
 val settingsResourcePatch =
     patch(
-        description = "Adds Jellyfinsta settings launcher shortcut and icons.",
+        description = "Adds Jellyfinsta settings launcher shortcut, icons, and strings.",
     ) {
         execute {
+            document("res/values/strings.xml").use { doc ->
+                val root = doc.documentElement
+                val existingNames = mutableSetOf<String>()
+                val existing = doc.getElementsByTagName("string")
+                for (i in 0 until existing.length) {
+                    val el = existing.item(i) as? Element ?: continue
+                    existingNames.add(el.getAttribute("name"))
+                }
+                for (appId in listOf("shared", "instagram")) {
+                    inputStreamFromBundledResource("addresources", "values/$appId/strings.xml")?.use { stream ->
+                        val srcDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(stream)
+                        val srcStrings = srcDoc.getElementsByTagName("string")
+                        for (i in 0 until srcStrings.length) {
+                            val srcEl = srcStrings.item(i) as? Element ?: continue
+                            val name = srcEl.getAttribute("name")
+                            if (name.isBlank() || !existingNames.add(name)) continue
+                            val newEl = doc.createElement("string").apply {
+                                setAttribute("name", name)
+                                if (srcEl.hasAttribute("translatable")) {
+                                    setAttribute("translatable", srcEl.getAttribute("translatable"))
+                                }
+                                textContent = srcEl.textContent
+                            }
+                            root.appendChild(newEl)
+                        }
+                    } ?: throw IllegalArgumentException("Missing addresources/values/$appId/strings.xml")
+                }
+            }
+
             document("res/xml/shortcuts.xml").use {
                 val existing = it.getElementsByTagName("shortcut")
                 for (index in 0 until existing.length) {
