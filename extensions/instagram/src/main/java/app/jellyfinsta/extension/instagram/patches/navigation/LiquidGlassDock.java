@@ -445,6 +445,14 @@ public final class LiquidGlassDock {
     }
 
     public static long adjustReelsOverlayBottomDimen(long stockDimen) {
+        return adjustReelsBottomDimen(stockDimen, 8, 8);
+    }
+
+    public static long adjustReelsScrubberBottomDimen(long stockDimen) {
+        return adjustReelsBottomDimen(stockDimen, 2, 0);
+    }
+
+    private static long adjustReelsBottomDimen(long stockDimen, int capsuleGapDp, int edgeToEdgeGapDp) {
         if (!Pref.liquidGlassDock() || !Pref.liquidGlassDockReelsLift()) {
             return stockDimen;
         }
@@ -473,7 +481,8 @@ public final class LiquidGlassDock {
             }
             dockTopPx = barH;
         }
-        int gapPx = Math.round(8f * density);
+        int gapDp = readConfig().capsuleShape ? capsuleGapDp : edgeToEdgeGapDp;
+        int gapPx = Math.round(gapDp * density);
         int existingPadB = resolveRootClipsPaddingBottom(dockActivity);
         int extraPx = Math.max(0, dockTopPx + gapPx - existingPadB);
         if (extraPx == 0) {

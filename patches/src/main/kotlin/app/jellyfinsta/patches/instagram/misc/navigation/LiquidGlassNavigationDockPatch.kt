@@ -203,6 +203,7 @@ private object ReelsAttachedScrubberFingerprint : Fingerprint(
 internal fun installReelsBottomDimenHook(
     method: MutableMethod,
     initIndex: Int,
+    helperName: String = "adjustReelsOverlayBottomDimen",
 ) {
     val regs = method.getInstruction(initIndex).registersUsed
     if (regs.size < 4 || regs[3] != regs[2] + 1) {
@@ -213,7 +214,7 @@ internal fun installReelsBottomDimenHook(
     method.addInstructionsAtControlFlowLabel(
         initIndex,
         """
-        invoke-static/range {v$longReg .. v${longReg + 1}}, $EXTENSION->adjustReelsOverlayBottomDimen(J)J
+        invoke-static/range {v$longReg .. v${longReg + 1}}, $EXTENSION->$helperName(J)J
         move-result-wide v$longReg
         """.trimIndent(),
     )
@@ -471,7 +472,11 @@ val liquidGlassNavigationDockPatch =
                 installReelsBottomDimenHook(it.method, initIndex)
             }
             ReelsAttachedScrubberFingerprint.matchOrNull()?.let {
-                installReelsBottomDimenHook(it.method, it.instructionMatches.first().index)
+                installReelsBottomDimenHook(
+                    it.method,
+                    it.instructionMatches.first().index,
+                    "adjustReelsScrubberBottomDimen",
+                )
             }
             SetTabBarVisibilityFingerprint.matchOrNull()?.let { target ->
                 installSetNativeTabBarVisibilityBridge(

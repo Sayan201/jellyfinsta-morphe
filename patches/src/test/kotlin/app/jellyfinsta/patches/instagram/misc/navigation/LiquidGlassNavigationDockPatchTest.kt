@@ -121,4 +121,30 @@ class LiquidGlassNavigationDockPatchTest {
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(tabCalls.any { it.name == "onTabHostResumed" })
     }
+
+    @Test
+    fun `reels scrubber bottom dimen hook targets adjustReelsScrubberBottomDimen`() {
+        val method = staticMethod(
+            name = "scrubber",
+            params = listOf("Landroid/view/View;"),
+            registers = 6,
+            body = """
+                const-wide/16 v2, 0x0
+                new-instance v0, Lfixture/StyleProp;
+                sget-object v1, Lfixture/Edge;->BOTTOM:Lfixture/Edge;
+                invoke-direct {v0, v1, v2, v3}, Lfixture/StyleProp;-><init>(Lfixture/Edge;J)V
+                return-void
+            """.trimIndent(),
+        )
+        val initIdx = method.implementation!!.instructions.indexOfFirst {
+            (it as? ReferenceInstruction)?.reference?.let { ref ->
+                ref is MethodReference && ref.name == "<init>"
+            } == true
+        }
+        installReelsBottomDimenHook(method, initIdx, "adjustReelsScrubberBottomDimen")
+
+        val calls = method.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(calls.any { it.name == "adjustReelsScrubberBottomDimen" })
+    }
 }

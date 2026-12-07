@@ -238,15 +238,28 @@ public class LiquidGlassDockTest {
         long adjustedPx = LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag);
         assertEquals(pxTag | 204L, adjustedPx);
 
+        // Scrubber sits right on the Reels bottom edge above the capsule (+2dp at density=1 -> 198px)
+        assertEquals(198.0d, Double.longBitsToDouble(LiquidGlassDock.adjustReelsScrubberBottomDimen(Double.doubleToRawLongBits(0.0d))), 0.01d);
+        assertEquals(pxTag | 198L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+
+        // Edge-to-edge mode seats the scrubber flush on top of the dock (newBarH = 184, 0dp gap)
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, true);
+        LiquidGlassDock.onFloatingTabBarStyled(null, tabBar);
+        assertEquals(pxTag | 184L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
+        LiquidGlassDock.onFloatingTabBarStyled(null, tabBar);
+
         // Turning off the Reels lift setting restores stock dims
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, false);
         assertEquals(0L, LiquidGlassDock.adjustReelsOverlayBottomDimen(0L));
         assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
         // Hiding the dock restores stock dims even with setting enabled
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
         tabBar.setVisibility(View.GONE);
         assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
     }
 
     @Test
