@@ -41,7 +41,7 @@ import app.jellyfinsta.extension.instagram.settings.preference.widgets.SwitchPre
 import app.morphe.extension.shared.Utils;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34)
+@Config(sdk = 30, manifest = Config.NONE)
 public class ChatPreviewTest {
     private enum MenuRow {
         THREAD_LEVEL_DEBUG,
