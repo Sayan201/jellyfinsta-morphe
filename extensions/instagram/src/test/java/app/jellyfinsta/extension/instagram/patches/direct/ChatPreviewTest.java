@@ -274,7 +274,9 @@ public class ChatPreviewTest {
     public void jellyfinstaSettingsExposesPreviewChatsAndSubSettings() {
         SettingsStatus.previewChats();
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        PreferenceManager pm = new PreferenceManager(activity);
+        android.preference.PreferenceFragment fragment = new android.preference.PreferenceFragment();
+        activity.getFragmentManager().beginTransaction().add(android.R.id.content, fragment).commitNow();
+        PreferenceManager pm = fragment.getPreferenceManager();
         pm.setSharedPreferencesName(Constants.SHARED_PREF_NAME);
         PreferenceScreen screen = pm.createPreferenceScreen(activity);
         Helper helper = new Helper(activity);
