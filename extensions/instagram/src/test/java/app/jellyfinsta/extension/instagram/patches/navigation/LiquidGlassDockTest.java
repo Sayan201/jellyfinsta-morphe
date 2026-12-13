@@ -339,7 +339,7 @@ public class LiquidGlassDockTest {
     @Test
     public void horizontalDragGlidesDropletAcrossTabsAndCommitsOnRelease() {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
-        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_CAPSULE.key, true);
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
 
         FrameLayout root = new FrameLayout(activity);
