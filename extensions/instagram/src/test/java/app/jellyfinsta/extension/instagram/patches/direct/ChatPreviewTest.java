@@ -270,11 +270,13 @@ public class ChatPreviewTest {
         stale.recycle();
     }
 
+    public static class TestPreferenceFragment extends android.preference.PreferenceFragment {}
+
     @Test
     public void jellyfinstaSettingsExposesPreviewChatsAndSubSettings() {
         SettingsStatus.previewChats();
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        android.preference.PreferenceFragment fragment = new android.preference.PreferenceFragment();
+        TestPreferenceFragment fragment = new TestPreferenceFragment();
         activity.getFragmentManager().beginTransaction().add(android.R.id.content, fragment).commitNow();
         PreferenceManager pm = fragment.getPreferenceManager();
         pm.setSharedPreferencesName(Constants.SHARED_PREF_NAME);
