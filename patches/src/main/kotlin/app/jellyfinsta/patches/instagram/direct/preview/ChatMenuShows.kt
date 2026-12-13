@@ -12,7 +12,6 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.methodCall
-import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.util.matchAllMethodIndicesForEach
 import com.android.tools.smali.dexlib2.Opcode
@@ -71,7 +70,7 @@ internal fun isChatMenuShowAt(
     }
 }
 
-internal fun BytecodePatchContext.placeChatMenus() {
+internal fun placeChatMenus() {
     val known = HashMap<String, Boolean>()
     val isMenu: (String) -> Boolean = { type ->
         known.getOrPut(type) {

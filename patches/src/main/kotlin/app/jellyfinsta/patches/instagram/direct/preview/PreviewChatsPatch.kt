@@ -19,7 +19,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
-import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.patch
@@ -183,7 +182,7 @@ internal fun findEnumFieldName(clinit: Method, enumClass: String, literal: Strin
     return code[sputIndex].field()!!.name
 }
 
-private fun BytecodePatchContext.pooledString(pool: MethodReference, number: Int): String? {
+private fun pooledString(pool: MethodReference, number: Int): String? {
     val owner = runCatching { classDefBy(pool.definingClass) }.getOrNull() ?: return null
     val method = owner.methods.singleOrNull {
         it.name == pool.name &&
@@ -207,7 +206,7 @@ private fun BytecodePatchContext.pooledString(pool: MethodReference, number: Int
     return null
 }
 
-private fun BytecodePatchContext.stringLoadedAt(code: List<Instruction>, at: Int): String? {
+private fun stringLoadedAt(code: List<Instruction>, at: Int): String? {
     val load = code[at]
     if (load.opcode == Opcode.CONST_STRING || load.opcode == Opcode.CONST_STRING_JUMBO) {
         return ((load as ReferenceInstruction).reference as StringReference).string
@@ -224,12 +223,12 @@ private fun BytecodePatchContext.stringLoadedAt(code: List<Instruction>, at: Int
     return pooledString(pool, num.narrowLiteral)
 }
 
-private fun BytecodePatchContext.loadsString(method: Method, value: String): Boolean {
+private fun loadsString(method: Method, value: String): Boolean {
     val code = method.implementation?.instructions?.toList() ?: return false
     return code.indices.any { stringLoadedAt(code, it) == value }
 }
 
-private fun BytecodePatchContext.messageKeyReader(builder: Method): Method? {
+private fun messageKeyReader(builder: Method): Method? {
     if (builder.returnType != OBJECT || builder.parameterTypes.size != 1) return null
     val code = builder.implementation?.instructions?.toList() ?: return null
     val messageReg = (code.firstOrNull { it.opcode == Opcode.NEW_INSTANCE } as? OneRegisterInstruction)?.registerA
@@ -259,7 +258,7 @@ private fun BytecodePatchContext.messageKeyReader(builder: Method): Method? {
     return m.takeIf { isMessageParserShape(it) }
 }
 
-private fun BytecodePatchContext.findMessageFields(parser: Method): MessageFields {
+private fun findMessageFields(parser: Method): MessageFields {
     val parse = messageKeyReader(parser)?.takeIf { loadsString(it, KEY_ID) } ?: parser
     val code = parse.implementation?.instructions?.toList() ?: refuse("message parser has no code")
     val address = IntArray(code.size + 1)
