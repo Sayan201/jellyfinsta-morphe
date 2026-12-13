@@ -34,14 +34,15 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 
 - **Liquid glass navigation dock**: Translucent floating capsule (or full-width edge-to-edge dock) with Android 13+ AGSL refraction, Android 12+ RenderEffect blur fallback, spring droplet indicator, interactive finger-glide tab scrubber, Reels UI lift toggle, and live sliders in **Jellyfinsta settings** (Height, Maximum width, Button spacing, Frost, Rim brightness).
 - **Zero conflict with Piko**: Isolated extension namespace (`app.jellyfinsta.extension.*`), preferences (`jellyfinsta_settings`), and settings entry (`Jellyfinsta settings` on Profile + app icon long-press shortcut) so you can combine Jellyfinsta with any other Piko Instagram patches.
+- **Preview chats**: Long press any chat in your messages to preview recent messages without sending Seen, with configurable sub-settings under **Jellyfinsta settings -> Messages** (Quick reply box, Mark as read button, Show timestamps, Hide system notices, and Keep chat menu above dock).
 - **Essential brosssh patches updated for 456.0.0.53.78**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
 
 ## ⚙️ Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.13.5](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.13.5)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+> **[v3.14.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.14.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;7 patches total
 <details open>
-<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;6 patches</summary>
+<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;7 patches</summary>
 <br>
 
 **🎯 Supported versions:**
@@ -57,6 +58,7 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 | [Hide Threads profile button](#hide-threads-profile-button) | Hides the Threads button from the profile page action bar (top right of the profile page). |  |
 | [Hide ads](#hide-ads) |  |  |
 | [Liquid glass navigation dock](#liquid-glass-navigation-dock) | Replaces Instagram's bottom navigation bar across all tabs with translucent liquid glass and an animated selection droplet |  |
+| [Preview chats](#preview-chats) | Long press a chat in your messages and tap Preview to read its newest messages without opening it or sending Seen, with configurable quick reply, mark as read, timestamps, and menu placement. |  |
 
 </details>
 
@@ -67,6 +69,7 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 - **Liquid glass navigation dock & Jellyfinsta maintenance**: [Sayan201](https://github.com/Sayan201/jellyfinsta-morphe)
 - **Original Piko framework & Instagram foundation**: [crimera/piko](https://github.com/crimera/piko)
 - **Bypass signature check, Clone, Hide Instants, Hide Threads profile button & Hide ads**: [brosssh/morphe-patches](https://github.com/brosssh/morphe-patches)
+- **Preview chats**: [SysAdminDoc/HushGram](https://github.com/SysAdminDoc/HushGram)
 
 ## License
 
