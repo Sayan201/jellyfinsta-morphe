@@ -36,7 +36,7 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 - **Zero conflict with Piko**: Isolated extension namespace (`app.jellyfinsta.extension.*`), preferences (`jellyfinsta_settings`), and settings entry (`Jellyfinsta settings` on Profile + app icon long-press shortcut) so you can combine Jellyfinsta with any other Piko Instagram patches.
 - **Force video seekbar**: Forces every Reel and video (including short clips and saved-audio Reels) to display an interactive seekbar, toggleable under **Jellyfinsta settings -> Reels**.
 - **Preview chats**: Long press any chat in your messages to preview recent messages with Instagram-styled DM bubbles, open shared Reels/Posts or the full thread in temporary Ghost Mode without sending Seen, and configure sub-settings under **Jellyfinsta settings -> Messages**.
-- **Essential brosssh patches updated for 458.0.0.58.163**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
+- **Essential Instagram patches for 458.0.0.58.163**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
 
 ## ⚙️ Patch Details
 
@@ -68,10 +68,8 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 
 ## 🙏 Credits
 
-- **Liquid glass navigation dock & Jellyfinsta maintenance**: [Sayan201](https://github.com/Sayan201/jellyfinsta-morphe)
-- **Original Piko framework & Instagram foundation**: [crimera/piko](https://github.com/crimera/piko)
-- **Bypass signature check, Clone, Hide Instants, Hide Threads profile button & Hide ads**: [brosssh/morphe-patches](https://github.com/brosssh/morphe-patches)
-- **Preview chats**: [SysAdminDoc/HushGram](https://github.com/SysAdminDoc/HushGram)
+- **[Sayan201](https://github.com/Sayan201/jellyfinsta-morphe)**: Maintainer, Liquid Glass navigation dock, Force video seekbar & Preview chats implementation
+- **[crimera/piko](https://github.com/crimera/piko)**: Base framework & Instagram patches foundation
 
 ## License
 
