@@ -48,7 +48,7 @@ private object EditMediaInfoGetCurrentMediaIdFingerprint : Fingerprint(
 
 private val mediaClassName: String by lazy {
     EditMediaInfoGetCurrentMediaIdFingerprint.instructionMatches.last()
-        .getInstruction()
+        .instruction
         .getReference<TypeReference>()!!
         .type
 }
