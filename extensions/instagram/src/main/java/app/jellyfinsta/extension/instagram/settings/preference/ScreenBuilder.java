@@ -248,6 +248,13 @@ public final class ScreenBuilder {
                     str("jellyfinsta_preview_chats_menu_placement_desc"),
                     Settings.PREVIEW_CHATS_MENU_PLACEMENT
             ));
+
+            Preference hideUpsellToggle = helper.switchPreference(
+                    str("jellyfinsta_preview_chats_hide_upsell"),
+                    str("jellyfinsta_preview_chats_hide_upsell_desc"),
+                    Settings.PREVIEW_CHATS_HIDE_UPSELL
+            );
+            addPreference(messagesCat, helper.availableWhen(hideUpsellToggle, Pref::previewChats));
         }
 
         PreferenceCategory aboutCat = addCategory(str("jellyfinsta_category_about"));

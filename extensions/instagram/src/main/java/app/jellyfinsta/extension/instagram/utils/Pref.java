@@ -78,4 +78,8 @@ public final class Pref {
     public static boolean previewChatsMenuPlacement() {
         return SharedPref.getBooleanPref(Settings.PREVIEW_CHATS_MENU_PLACEMENT);
     }
+
+    public static boolean previewChatsHideUpsell() {
+        return SharedPref.getBooleanPref(Settings.PREVIEW_CHATS_HIDE_UPSELL);
+    }
 }

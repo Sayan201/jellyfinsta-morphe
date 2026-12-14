@@ -67,6 +67,12 @@ public class ChatPreviewTest {
         }
     }
 
+    private enum MenuRowWithUnusedCall {
+        AUDIO_CALL,
+        THREAD_LEVEL_DEBUG,
+        MARK_AS_UNREAD
+    }
+
     private ChatPreview.Access originalAccess;
     private boolean originalPreviewChatsStatus;
 
@@ -83,6 +89,7 @@ public class ChatPreviewTest {
         SharedPref.setBooleanPref(Settings.PREVIEW_CHATS_TIMESTAMPS.key, true);
         SharedPref.setBooleanPref(Settings.PREVIEW_CHATS_HIDE_ACTION_LOGS.key, true);
         SharedPref.setBooleanPref(Settings.PREVIEW_CHATS_MENU_PLACEMENT.key, true);
+        SharedPref.setBooleanPref(Settings.PREVIEW_CHATS_HIDE_UPSELL.key, true);
     }
 
     @After
@@ -108,6 +115,12 @@ public class ChatPreviewTest {
         List<Object> disabledRows = new ArrayList<>(Arrays.asList(MenuRow.MARK_AS_UNREAD));
         ChatPreview.offer(disabledRows, MenuRow.class, () -> false);
         assertEquals(1, disabledRows.size());
+
+        List<Object> nonColliding = new ArrayList<>(Arrays.asList(MenuRowWithUnusedCall.MARK_AS_UNREAD));
+        ChatPreview.offer(nonColliding, MenuRowWithUnusedCall.class, () -> true);
+        assertEquals(Arrays.asList(MenuRowWithUnusedCall.AUDIO_CALL, MenuRowWithUnusedCall.MARK_AS_UNREAD), nonColliding);
+        assertTrue(ChatPreview.isRow(MenuRowWithUnusedCall.AUDIO_CALL));
+        assertFalse(ChatPreview.isRow(MenuRowWithUnusedCall.THREAD_LEVEL_DEBUG));
     }
 
     @Test
@@ -293,6 +306,7 @@ public class ChatPreviewTest {
         SwitchPref timestamps = (SwitchPref) screen.findPreference(Settings.PREVIEW_CHATS_TIMESTAMPS.key);
         SwitchPref hideLogs = (SwitchPref) screen.findPreference(Settings.PREVIEW_CHATS_HIDE_ACTION_LOGS.key);
         SwitchPref placement = (SwitchPref) screen.findPreference(Settings.PREVIEW_CHATS_MENU_PLACEMENT.key);
+        SwitchPref hideUpsell = (SwitchPref) screen.findPreference(Settings.PREVIEW_CHATS_HIDE_UPSELL.key);
 
         assertNotNull(master);
         assertNotNull(reply);
@@ -300,6 +314,8 @@ public class ChatPreviewTest {
         assertNotNull(timestamps);
         assertNotNull(hideLogs);
         assertNotNull(placement);
+        assertNotNull(hideUpsell);
+        assertTrue(ChatPreview.hidePlusUpsell() == false);
     }
 
     private static EditText findFirstEditText(View root) {

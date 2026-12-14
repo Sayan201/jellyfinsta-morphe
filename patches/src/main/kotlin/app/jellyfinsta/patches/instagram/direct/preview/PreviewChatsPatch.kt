@@ -18,6 +18,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.fieldAccess
+import app.morphe.patcher.literal
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
@@ -116,6 +117,19 @@ private object DirectMessageParserFingerprint : Fingerprint(
 
 private object MarkReadRouteFingerprint : Fingerprint(
     strings = listOf(MARK_READ_HANDLER, MARK_READ_DONE),
+)
+
+private object MessagePeekUpsellCheckFingerprint : Fingerprint(
+    name = "invoke",
+    returnType = OBJECT,
+    parameters = emptyList(),
+    filters = listOf(
+        literal(36333026733618413L),
+        fieldAccess(
+            definingClass = "Lcom/meta/foa/subs/entrypointexperience/MetaSubsEntrypointExperienceSnapshot;",
+            opcode = Opcode.IGET_BOOLEAN,
+        ),
+    ),
 )
 
 internal class MessageFields(
@@ -457,6 +471,20 @@ internal fun installMenuActionHook(
     )
 }
 
+internal fun installMessagePeekUpsellHook(method: MutableMethod) {
+    method.addInstructions(
+        0,
+        """
+        invoke-static {}, $CHAT_PREVIEW->hidePlusUpsell()Z
+        move-result t0
+        if-eqz t0, :jelly_instagram
+        sget-object t0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
+        return-object t0
+        """.trimIndent(),
+        ExternalLabel("jelly_instagram", method.getInstruction(0)),
+    )
+}
+
 @Suppress("unused")
 val previewChatsPatch =
     patch(
@@ -709,6 +737,8 @@ val previewChatsPatch =
                     )
                 }
             }
+
+            MessagePeekUpsellCheckFingerprint.matchOrNull()?.method?.let(::installMessagePeekUpsellHook)
 
             placeChatMenus()
             enableSettings("previewChats")

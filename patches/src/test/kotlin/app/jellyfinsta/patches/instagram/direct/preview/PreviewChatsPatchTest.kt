@@ -174,4 +174,24 @@ class PreviewChatsPatchTest {
         assertTrue(isChatMenuShowAt(insns, showIndex) { it == "Lfixture/MenuPopup;" })
         assertFalse(isChatMenuShowAt(insns, showIndex) { false })
     }
+
+    @Test
+    fun `installMessagePeekUpsellHook guards entry with hidePlusUpsell check`() {
+        val invoke = compileMethod(
+            definingClass = "Lfixture/UpsellCheck;",
+            name = "invoke",
+            params = emptyList(),
+            returnType = "Ljava/lang/Object;",
+            isStatic = false,
+            registers = 4,
+            body = """
+                sget-object v0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
+                return-object v0
+            """,
+        )
+        installMessagePeekUpsellHook(invoke)
+        val calls = invoke.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(calls.any { it.name == "hidePlusUpsell" })
+    }
 }

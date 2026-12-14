@@ -41,4 +41,6 @@ public final class Settings {
             new BooleanSetting("preview_chats_hide_action_logs", true, NOT_REQUIRED);
     public static final BooleanSetting PREVIEW_CHATS_MENU_PLACEMENT =
             new BooleanSetting("preview_chats_menu_placement", true, NOT_REQUIRED);
+    public static final BooleanSetting PREVIEW_CHATS_HIDE_UPSELL =
+            new BooleanSetting("preview_chats_hide_upsell", true, NOT_REQUIRED);
 }

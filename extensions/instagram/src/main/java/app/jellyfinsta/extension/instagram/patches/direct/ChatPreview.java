@@ -49,7 +49,12 @@ import app.morphe.extension.shared.Utils;
  */
 @SuppressWarnings("unused")
 public final class ChatPreview {
-    static final String ROW = "THREAD_LEVEL_DEBUG";
+    // Prefer unused DM menu enum constants that Piko (MarkChatAsRead / HiddenChats) never intercepts.
+    static final String[] ROW_CANDIDATES = {
+            "AUDIO_CALL",
+            "VIDEO_CALL",
+            "THREAD_LEVEL_DEBUG"
+    };
     static final int SHOWN = 30;
     static final long RELOAD_MS = 800L;
 
@@ -237,16 +242,21 @@ public final class ChatPreview {
     }
 
     static Object row(Class<?> menu) {
+        if (menu == null) return null;
         Object[] constants = menu.getEnumConstants();
         if (constants == null) return null;
-        for (Object constant : constants) {
-            if (isRow(constant)) return constant;
+        for (String candidate : ROW_CANDIDATES) {
+            for (Object constant : constants) {
+                if (constant instanceof Enum && candidate.equals(((Enum<?>) constant).name())) {
+                    return constant;
+                }
+            }
         }
         return null;
     }
 
     static boolean isRow(Object row) {
-        return row instanceof Enum && ROW.equals(((Enum<?>) row).name());
+        return row instanceof Enum && row == row(row.getClass());
     }
 
     static List<Line> read(Object session, Object key, Access reader) {
@@ -592,6 +602,10 @@ public final class ChatPreview {
 
     static boolean switchedOn() {
         return SettingsStatus.previewChats && Pref.previewChats();
+    }
+
+    public static boolean hidePlusUpsell() {
+        return switchedOn() && Pref.previewChatsHideUpsell();
     }
 
     private static boolean isEmpty(String s) {

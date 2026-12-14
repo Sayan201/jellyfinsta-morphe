@@ -32,6 +32,8 @@
     <string name="jellyfinsta_preview_chats_hide_action_logs_desc">Hide Instagram action-log notices such as reactions from the preview message list</string>
     <string name="jellyfinsta_preview_chats_menu_placement">Keep chat menu above dock</string>
     <string name="jellyfinsta_preview_chats_menu_placement_desc">Open a chat\'s long-press menu above the chat when it wouldn\'t fit above the navigation dock</string>
+    <string name="jellyfinsta_preview_chats_hide_upsell">Hide Instagram Plus upsell</string>
+    <string name="jellyfinsta_preview_chats_hide_upsell_desc">Hide the Instagram Plus preview promotion window and See preview row in the chat long-press menu</string>
     <string name="jellyfinsta_preview_label">Preview</string>
     <string name="jellyfinsta_preview_loading">Loading</string>
     <string name="jellyfinsta_preview_write_hint">Write a message</string>
