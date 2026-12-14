@@ -82,4 +82,12 @@ public final class Pref {
     public static boolean previewChatsHideUpsell() {
         return SharedPref.getBooleanPref(Settings.PREVIEW_CHATS_HIDE_UPSELL);
     }
+
+    public static boolean previewChatsGhostOpen() {
+        return SharedPref.getBooleanPref(Settings.PREVIEW_CHATS_GHOST_OPEN);
+    }
+
+    public static boolean forceVideoSeekbar() {
+        return SharedPref.getBooleanPref(Settings.FORCE_VIDEO_SEEKBAR);
+    }
 }

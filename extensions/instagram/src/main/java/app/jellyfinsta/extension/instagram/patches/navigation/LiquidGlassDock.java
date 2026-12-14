@@ -483,7 +483,7 @@ public final class LiquidGlassDock {
     }
 
     public static long adjustReelsScrubberBottomDimen(long stockDimen) {
-        return adjustReelsBottomDimen(stockDimen, 2, 0);
+        return adjustReelsBottomDimen(stockDimen, 4, 0);
     }
 
     private static long adjustReelsBottomDimen(long stockDimen, int capsuleGapDp, int edgeToEdgeGapDp) {
@@ -1256,8 +1256,10 @@ public final class LiquidGlassDock {
             }
 
             // setBackground resets View padding to the Drawable's padding, so restore Instagram's
-            // icon centering padding immediately afterward.
-            tabBar.setPadding(newPadL, basePadT, newPadR, newPadB);
+            // icon centering padding immediately afterward. In capsule mode keep top padding at
+            // least equal to floatingInsets.top so tab children never overlap above the capsule.
+            int newPadT = config.capsuleShape ? Math.max(basePadT, floatingInsets.top) : basePadT;
+            tabBar.setPadding(newPadL, newPadT, newPadR, newPadB);
             drawable.setContentAreaMetrics(scaledCapH, baseBottomSystemInset);
 
             ViewGroup.LayoutParams lp = tabBar.getLayoutParams();
@@ -1374,6 +1376,10 @@ public final class LiquidGlassDock {
             int action = event.getActionMasked();
             switch (action) {
                 case MotionEvent.ACTION_DOWN: {
+                    if (!isTouchInsideDockSurface(tabBar, targetView, event, fromBar)) {
+                        resetTouchState(tabBar);
+                        return false;
+                    }
                     isDragging = false;
                     touchVerticalCancelled = false;
                     touchActive = true;
@@ -1495,6 +1501,32 @@ public final class LiquidGlassDock {
             touchVerticalCancelled = false;
             lastHapticTabIndex = -1;
             setParentDisallowIntercept(tabBar, false);
+        }
+
+        private boolean isTouchInsideDockSurface(
+                View tabBar,
+                View targetView,
+                MotionEvent event,
+                boolean fromBar
+        ) {
+            Rect barBounds = drawable.getBounds();
+            if (barBounds.isEmpty()) {
+                return !fromBar;
+            }
+            float localX = fromBar ? event.getX() : targetView.getLeft() + event.getX();
+            float localY = fromBar ? event.getY() : targetView.getTop() + event.getY();
+            // Keep a small top pass-through margin along the capsule top border so seeking the
+            // Reels scrubber right above the capsule never triggers the dock capsule slider.
+            float topGuardPx = readConfig().capsuleShape ? (4f * density) : (2f * density);
+            if (localY < barBounds.top + topGuardPx) {
+                return false;
+            }
+            if (fromBar) {
+                return localX >= barBounds.left
+                        && localX <= barBounds.right
+                        && localY <= barBounds.bottom;
+            }
+            return true;
         }
 
         private float resolveLocalX(View tabBar, View targetView, MotionEvent event, boolean fromBar) {

@@ -206,6 +206,15 @@ public final class ScreenBuilder {
             addPreference(glassCat, helper.availableWhen(resetPref, Pref::liquidGlassDock));
         }
 
+        if (SettingsStatus.forceVideoSeekbar) {
+            PreferenceCategory videoCat = addCategory(str("jellyfinsta_category_video"));
+            addPreference(videoCat, helper.switchPreference(
+                    str("jellyfinsta_force_video_seekbar"),
+                    str("jellyfinsta_force_video_seekbar_desc"),
+                    Settings.FORCE_VIDEO_SEEKBAR
+            ));
+        }
+
         if (SettingsStatus.previewChats) {
             PreferenceCategory messagesCat = addCategory(str("jellyfinsta_category_messages"));
 
@@ -214,6 +223,13 @@ public final class ScreenBuilder {
                     str("jellyfinsta_preview_chats_desc"),
                     Settings.PREVIEW_CHATS
             ));
+
+            Preference ghostOpenToggle = helper.switchPreference(
+                    str("jellyfinsta_preview_chats_ghost_open"),
+                    str("jellyfinsta_preview_chats_ghost_open_desc"),
+                    Settings.PREVIEW_CHATS_GHOST_OPEN
+            );
+            addPreference(messagesCat, helper.availableWhen(ghostOpenToggle, Pref::previewChats));
 
             Preference replyToggle = helper.switchPreference(
                     str("jellyfinsta_preview_chats_reply"),

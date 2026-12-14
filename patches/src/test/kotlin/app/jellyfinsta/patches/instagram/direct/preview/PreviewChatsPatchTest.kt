@@ -194,4 +194,118 @@ class PreviewChatsPatchTest {
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(calls.any { it.name == "hidePlusUpsell" })
     }
+
+    @Test
+    fun `ghost mode preview hooks wire seen suppression launch scroll and fragment lifecycle`() {
+        val action = compileMethod(
+            definingClass = "Lfixture/Action;",
+            name = "onRow",
+            params = listOf("Lfixture/MenuEnum;", "Lcom/instagram/model/direct/DirectThreadKey;"),
+            returnType = "V",
+            isStatic = false,
+            registers = 7,
+            body = "return-void",
+        )
+        installMenuActionHook(
+            action,
+            0,
+            1,
+            ImmutableFieldReference("Lfixture/Action;", "session", "Lcom/instagram/common/session/UserSession;"),
+            ImmutableFieldReference("Lfixture/Action;", "analytics", "Lfixture/AnalyticsModule;"),
+        )
+        assertTrue(
+            action.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let { ref ->
+                    ref.name == "open" && ref.parameterTypes.size == 4
+                } == true
+            },
+        )
+
+        val dmSeen = compileMethod(
+            definingClass = "Lfixture/DmSeen;",
+            name = "sendSeen",
+            params = listOf(
+                "Lcom/instagram/common/session/UserSession;",
+                "Lfixture/Dummy;",
+                "Ljava/lang/String;",
+                "Ljava/lang/String;",
+                "Ljava/lang/String;",
+            ),
+            returnType = "V",
+            isStatic = true,
+            registers = 7,
+            body = "return-void",
+        )
+        installDMSeenGhostHook(dmSeen, 2)
+        assertTrue(
+            dmSeen.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "shouldSuppressSeen"
+            },
+        )
+
+        val launch = compileMethod(
+            definingClass = "Lfixture/Launcher;",
+            name = "launch",
+            params = emptyList(),
+            returnType = "V",
+            isStatic = false,
+            registers = 3,
+            body = "return-void",
+        )
+        installNativeThreadLaunchHook(launch)
+        assertTrue(
+            launch.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "onNativeThreadLaunch"
+            },
+        )
+
+        val onCreate = compileMethod(
+            definingClass = "Lfixture/ThreadFragment;",
+            name = "onCreate",
+            params = listOf("Landroid/os/Bundle;"),
+            returnType = "V",
+            isStatic = false,
+            registers = 3,
+            body = "return-void",
+        )
+        val onDestroy = compileMethod(
+            definingClass = "Lfixture/ThreadFragment;",
+            name = "onDestroy",
+            params = emptyList(),
+            returnType = "V",
+            isStatic = false,
+            registers = 2,
+            body = "return-void",
+        )
+        installThreadFragmentLifecycleHooks(onCreate, onDestroy)
+        assertTrue(
+            onCreate.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "onThreadFragmentCreated"
+            },
+        )
+        assertTrue(
+            onDestroy.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "onThreadFragmentDestroyed"
+            },
+        )
+
+        val argsBundle = compileMethod(
+            definingClass = "Lfixture/LauncherImpl;",
+            name = "buildArgs",
+            params = emptyList(),
+            returnType = "Landroid/os/Bundle;",
+            isStatic = true,
+            registers = 3,
+            body = """
+                const/4 v0, 0x0
+                return-object v0
+            """,
+        )
+        installThreadArgsScrollHook(argsBundle)
+        assertTrue(
+            argsBundle.implementation!!.instructions.any {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "applyPendingScrollTarget"
+            },
+        )
+    }
 }

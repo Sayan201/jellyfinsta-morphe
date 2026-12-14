@@ -43,4 +43,9 @@ public final class Settings {
             new BooleanSetting("preview_chats_menu_placement", true, NOT_REQUIRED);
     public static final BooleanSetting PREVIEW_CHATS_HIDE_UPSELL =
             new BooleanSetting("preview_chats_hide_upsell", true, NOT_REQUIRED);
+    public static final BooleanSetting PREVIEW_CHATS_GHOST_OPEN =
+            new BooleanSetting("preview_chats_ghost_open", true, NOT_REQUIRED);
+
+    public static final BooleanSetting FORCE_VIDEO_SEEKBAR =
+            new BooleanSetting("force_video_seekbar", true, NOT_REQUIRED);
 }

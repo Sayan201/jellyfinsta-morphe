@@ -461,4 +461,62 @@ public class LiquidGlassDockTest {
         assertFalse(LiquidGlassDock.onTabChildTouch(children[1], up));
         up.recycle();
     }
+
+    @Test
+    public void touchInTopInsetAboveCapsulePassesThroughToSeekbar() {
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+
+        FrameLayout root = new FrameLayout(activity);
+        LinearLayout tabBar = new LinearLayout(activity);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setLayoutParams(new FrameLayout.LayoutParams(400, 120));
+        tabBar.setBackground(new InsetDrawable(new ColorDrawable(0xFF191C1F), 16, 12, 16, 24));
+
+        View[] children = new View[4];
+        for (int i = 0; i < 4; i++) {
+            FrameLayout child = new FrameLayout(activity);
+            child.setClickable(true);
+            children[i] = child;
+            tabBar.addView(child, new LinearLayout.LayoutParams(92, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        children[2].setSelected(true);
+        root.addView(tabBar);
+        activity.setContentView(root);
+
+        LiquidGlassDock.onFloatingTabBarStyled(activity, tabBar);
+        root.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY)
+        );
+        root.layout(0, 0, 400, 160);
+        assertTrue(tabBar.getPaddingTop() >= 12);
+
+        // Touch in the transparent top inset above the capsule (y = 6 < 12 + 4) must pass through
+        MotionEvent topInsetDown = MotionEvent.obtain(300, 300, MotionEvent.ACTION_DOWN, 200f, 6f, 0);
+        assertFalse(tabBar.dispatchTouchEvent(topInsetDown));
+        topInsetDown.recycle();
+        assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
+
+        // Touch right on the top border (y = 14 < 12 + 4 guard) also passes through to seekbar
+        MotionEvent borderDown = MotionEvent.obtain(300, 305, MotionEvent.ACTION_DOWN, 200f, 14f, 0);
+        assertFalse(tabBar.dispatchTouchEvent(borderDown));
+        borderDown.recycle();
+        assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
+
+        // Touch inside the capsule body (y = 50) still engages dock tracking & horizontal drag
+        MotionEvent insideDown = MotionEvent.obtain(300, 310, MotionEvent.ACTION_DOWN, 200f, 50f, 0);
+        assertTrue(tabBar.dispatchTouchEvent(insideDown));
+        insideDown.recycle();
+
+        MotionEvent insideDrag = MotionEvent.obtain(300, 326, MotionEvent.ACTION_MOVE, 300f, 50f, 0);
+        assertTrue(tabBar.dispatchTouchEvent(insideDrag));
+        insideDrag.recycle();
+        assertTrue(LiquidGlassDock.isDraggingForTest(tabBar));
+
+        MotionEvent insideUp = MotionEvent.obtain(300, 340, MotionEvent.ACTION_UP, 300f, 50f, 0);
+        assertTrue(tabBar.dispatchTouchEvent(insideUp));
+        insideUp.recycle();
+    }
 }
