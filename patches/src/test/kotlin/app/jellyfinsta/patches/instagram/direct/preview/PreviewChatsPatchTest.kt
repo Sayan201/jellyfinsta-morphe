@@ -346,14 +346,15 @@ class PreviewChatsPatchTest {
             it.opcode == Opcode.CONST_STRING &&
                 ((it as ReferenceInstruction).reference as? com.android.tools.smali.dexlib2.iface.reference.StringReference)?.string == "inbox"
         } as com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+        val paramStart = impl.registerCount - 4
         assertTrue(impl.registerCount >= 5)
-        assertTrue(inboxInstr.registerA >= 4)
+        assertTrue(inboxInstr.registerA !in paramStart until (paramStart + 4))
         val factoryCall = insns.first {
             ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "create"
         } as com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
-        assertEquals(0, factoryCall.registerC)
-        assertEquals(1, factoryCall.registerD)
-        assertEquals(2, factoryCall.registerE)
+        assertEquals(paramStart, factoryCall.registerC)
+        assertEquals(paramStart + 1, factoryCall.registerD)
+        assertEquals(paramStart + 2, factoryCall.registerE)
         assertEquals(inboxInstr.registerA, factoryCall.registerF)
     }
 }
