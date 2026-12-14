@@ -17,23 +17,21 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.literal
 import app.morphe.patcher.methodCall
-import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
-import com.android.tools.smali.dexlib2.mutable.MutableMethodImplementation
 
 private const val USER_SESSION = "Lcom/instagram/common/session/UserSession;"
 private const val EXTENSION = "$PATCHES_DESCRIPTOR/reels/ForceVideoSeekbar;"
@@ -148,6 +146,12 @@ internal fun installScrubberBinderAudioGuardBypass(method: MutableMethod) {
     )
 }
 
+private object VideoScrubberSeekBarInitFingerprint : Fingerprint(
+    definingClass = VIDEO_SCRUBBER_SEEKBAR,
+    name = "<init>",
+    parameters = listOf("Landroid/content/Context;", "Landroid/util/AttributeSet;", "I"),
+)
+
 internal fun installVideoScrubberGlowDotOnClass(seekBarClass: MutableClass): Boolean {
     if (seekBarClass.methods.any {
             it.name == "onDraw" && it.parameterTypes.map(CharSequence::toString) == listOf(CANVAS)
@@ -178,8 +182,8 @@ internal fun installVideoScrubberGlowDotOnClass(seekBarClass: MutableClass): Boo
     return true
 }
 
-internal fun BytecodePatchContext.installVideoScrubberGlowDotHook() {
-    val seekBarClass = runCatching { classDefBy(VIDEO_SCRUBBER_SEEKBAR) }.getOrNull() ?: return
+internal fun installVideoScrubberGlowDotHook() {
+    val seekBarClass = VideoScrubberSeekBarInitFingerprint.matchOrNull()?.classDef ?: return
     if (installVideoScrubberGlowDotOnClass(seekBarClass)) {
         enableSettings("seekbarGlowDot")
     }
