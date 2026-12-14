@@ -22,6 +22,8 @@
     <string name="jellyfinsta_category_video">Reels &amp; Video</string>
     <string name="jellyfinsta_force_video_seekbar">Force video seekbar</string>
     <string name="jellyfinsta_force_video_seekbar_desc">Show the scrubbable seekbar on every Reel and video, including short clips and saved-audio Reels</string>
+    <string name="jellyfinsta_seekbar_glow_dot">Seekbar playhead glow dot</string>
+    <string name="jellyfinsta_seekbar_glow_dot_desc">Draw a subtle glowing white dot at the current playback position along video and Reels seekbars</string>
 
     <!-- Messages & Preview Chats -->
     <string name="jellyfinsta_category_messages">Messages</string>

@@ -623,7 +623,7 @@ public final class ChatPreview {
         titleView.setText(labelText("jellyfinsta_preview_label", "Preview"));
         titleView.setTextColor(titleColor);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(titleView);
 
         if (canGhostOpen) {
@@ -631,7 +631,7 @@ public final class ChatPreview {
             ghostBadge.setText(labelText("jellyfinsta_preview_ghost_badge", "Ghost Mode"));
             ghostBadge.setTextColor(dark ? 0xFFD8B4FE : 0xFF6D28D9);
             ghostBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            ghostBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            ghostBadge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             ghostBadge.setPadding(UI.dp(activity, 8), UI.dp(activity, 3), UI.dp(activity, 8), UI.dp(activity, 3));
             GradientDrawable badgeBg = new GradientDrawable();
             badgeBg.setColor(dark ? 0x298B5CF6 : 0x1A7C3AED);
@@ -653,7 +653,7 @@ public final class ChatPreview {
             openChatBtn.setText(labelText("jellyfinsta_preview_open_chat", "Open chat"));
             openChatBtn.setTextColor(titleColor);
             openChatBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            openChatBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            openChatBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             openChatBtn.setPadding(UI.dp(activity, 12), UI.dp(activity, 6), UI.dp(activity, 12), UI.dp(activity, 6));
             GradientDrawable openBg = new GradientDrawable();
             openBg.setColor(cardBg);
@@ -676,6 +676,7 @@ public final class ChatPreview {
         status.setText(labelText("jellyfinsta_preview_loading", "Loading"));
         status.setTextColor(summaryColor);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTypeface(Typeface.DEFAULT);
         status.setGravity(Gravity.CENTER_HORIZONTAL);
         status.setPadding(0, UI.dp(activity, 16), 0, UI.dp(activity, 16));
         list.addView(status);
@@ -700,6 +701,7 @@ public final class ChatPreview {
             field.setHintTextColor(summaryColor);
             field.setTextColor(titleColor);
             field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            field.setTypeface(Typeface.DEFAULT);
             field.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                     | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -714,7 +716,7 @@ public final class ChatPreview {
             send.setText(labelText("jellyfinsta_preview_send", "Send"));
             send.setTextColor(Color.WHITE);
             send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            send.setTypeface(Typeface.DEFAULT_BOLD);
+            send.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             GradientDrawable sendBg = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{0xFF7B3FE4, 0xFF3E68FF}
@@ -756,7 +758,7 @@ public final class ChatPreview {
         closeBtn.setText(labelText("jellyfinsta_preview_close", "Close"));
         closeBtn.setTextColor(summaryColor);
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        closeBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        closeBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         closeBtn.setPadding(UI.dp(activity, 14), UI.dp(activity, 8), UI.dp(activity, 14), UI.dp(activity, 8));
         footer.addView(closeBtn);
 
@@ -765,7 +767,7 @@ public final class ChatPreview {
             markReadBtn.setText(labelText("jellyfinsta_preview_mark_read_action", "Mark as read"));
             markReadBtn.setTextColor(accentColor);
             markReadBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            markReadBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            markReadBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             markReadBtn.setPadding(UI.dp(activity, 14), UI.dp(activity, 8), UI.dp(activity, 14), UI.dp(activity, 8));
             GradientDrawable markBg = new GradientDrawable();
             markBg.setColor(dark ? 0x1F0095F6 : 0x140095F6);
@@ -930,6 +932,7 @@ public final class ChatPreview {
                 }
                 time.setText(DateUtils.formatDateTime(context, millis, flags));
                 time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                time.setTypeface(Typeface.DEFAULT);
                 time.setTextColor(summaryColor);
                 time.setGravity(Gravity.CENTER_HORIZONTAL);
                 LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
@@ -981,6 +984,7 @@ public final class ChatPreview {
                 TextView bubble = new TextView(context);
                 bubble.setText(line.text);
                 bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                bubble.setTypeface(Typeface.DEFAULT);
                 bubble.setLineSpacing(0f, 1.12f);
                 bubble.setTextColor(line.mine ? Color.WHITE : titleColor);
                 bubble.setTextIsSelectable(true);
@@ -1068,7 +1072,7 @@ public final class ChatPreview {
         title.setText(line.text);
         title.setTextColor(line.mine ? Color.WHITE : titleColor);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         textCol.addView(title);
@@ -1078,6 +1082,7 @@ public final class ChatPreview {
             sub.setText(labelText("jellyfinsta_preview_tap_to_view", "Tap to view without read receipt"));
             sub.setTextColor(line.mine ? 0xCCFFFFFF : summaryColor);
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            sub.setTypeface(Typeface.DEFAULT);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
             textCol.addView(sub);

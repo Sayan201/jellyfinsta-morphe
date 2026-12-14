@@ -90,4 +90,8 @@ public final class Pref {
     public static boolean forceVideoSeekbar() {
         return SharedPref.getBooleanPref(Settings.FORCE_VIDEO_SEEKBAR);
     }
+
+    public static boolean seekbarGlowDot() {
+        return SharedPref.getBooleanPref(Settings.SEEKBAR_GLOW_DOT);
+    }
 }

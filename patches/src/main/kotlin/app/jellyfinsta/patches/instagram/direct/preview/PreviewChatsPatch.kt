@@ -565,6 +565,34 @@ internal fun installThreadArgsScrollHook(method: MutableMethod) {
     )
 }
 
+internal fun installOpenThreadBridge(
+    stub: MutableMethod,
+    launcherBaseClass: String,
+    factoryName: String,
+    factoryReturnType: String,
+    analyticsType: String,
+    launcherImplClass: String,
+    setThreadKeyName: String,
+    launchName: String,
+) {
+    stub.addInstructions(
+        0,
+        """
+        check-cast p0, $ACTIVITY
+        check-cast p1, $analyticsType
+        check-cast p2, $USER_SESSION
+        const-string t0, "inbox"
+        invoke-static {p0, p1, p2, t0}, $launcherBaseClass->$factoryName($ACTIVITY$analyticsType$USER_SESSION$STRING)$factoryReturnType
+        move-result-object p0
+        check-cast p3, $THREAD_KEY
+        invoke-virtual {p0, p3}, $launcherImplClass->$setThreadKeyName($THREAD_KEY)V
+        invoke-virtual {p0}, $launcherBaseClass->$launchName()V
+        const/4 t0, 0x1
+        return t0
+        """.trimIndent(),
+    )
+}
+
 internal fun installMessagePeekUpsellHook(method: MutableMethod) {
     method.addInstructions(
         0,
@@ -809,25 +837,19 @@ val previewChatsPatch =
                 previewBridge("canOpenThread", emptyList(), "Z").addInstructions(
                     0,
                     """
-                    const/4 v0, 0x1
-                    return v0
+                    const/4 t0, 0x1
+                    return t0
                     """.trimIndent(),
                 )
-                previewBridge("openThread", listOf(OBJECT, OBJECT, OBJECT, OBJECT), "Z").addInstructions(
-                    0,
-                    """
-                    check-cast p0, $ACTIVITY
-                    check-cast p1, $analyticsType
-                    check-cast p2, $USER_SESSION
-                    const-string v0, "inbox"
-                    invoke-static {p0, p1, p2, v0}, ${launcherBaseClass!!.type}->${launcherFactory.name}($ACTIVITY$analyticsType$USER_SESSION$STRING)${launcherFactory.returnType}
-                    move-result-object p0
-                    check-cast p3, $THREAD_KEY
-                    invoke-virtual {p0, p3}, ${launcherImplClass.type}->${setThreadKeyMethod.name}($THREAD_KEY)V
-                    invoke-virtual {p0}, ${launcherBaseClass.type}->${launchMethod.name}()V
-                    const/4 v0, 0x1
-                    return v0
-                    """.trimIndent(),
+                installOpenThreadBridge(
+                    previewBridge("openThread", listOf(OBJECT, OBJECT, OBJECT, OBJECT), "Z"),
+                    launcherBaseClass!!.type,
+                    launcherFactory.name,
+                    launcherFactory.returnType,
+                    analyticsType,
+                    launcherImplClass.type,
+                    setThreadKeyMethod.name,
+                    launchMethod.name,
                 )
             }
 
@@ -923,8 +945,8 @@ val previewChatsPatch =
                     previewBridge("hasMarkReadHooks", emptyList(), "Z").addInstructions(
                         0,
                         """
-                        const/4 v0, 0x1
-                        return v0
+                        const/4 t0, 0x1
+                        return t0
                         """.trimIndent(),
                     )
                 }

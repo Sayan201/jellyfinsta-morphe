@@ -7,6 +7,7 @@
 package app.jellyfinsta.patches.instagram.misc.navigation
 
 import app.jellyfinsta.patches.instagram.utils.parameterRegisterStart
+import app.jellyfinsta.patches.instagram.misc.reels.installVideoScrubberGlowDotHook
 import app.jellyfinsta.patches.instagram.misc.settings.settingsPatch
 import app.jellyfinsta.patches.instagram.utils.Constants.COMPATIBILITY_INSTAGRAM
 import app.jellyfinsta.patches.instagram.utils.Constants.PATCHES_DESCRIPTOR
@@ -549,6 +550,7 @@ val liquidGlassNavigationDockPatch =
             TabItemTouchFingerprint.matchOrNull()?.let {
                 installTabItemTouchHook(it.method)
             }
+            installVideoScrubberGlowDotHook()
             enableSettings("liquidGlassDock")
         }
     }

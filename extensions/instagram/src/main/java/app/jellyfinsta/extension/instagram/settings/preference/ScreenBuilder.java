@@ -22,6 +22,7 @@ import app.jellyfinsta.extension.instagram.settings.Settings;
 import app.jellyfinsta.extension.instagram.settings.SettingsRestart;
 import app.jellyfinsta.extension.instagram.settings.SettingsStatus;
 import app.jellyfinsta.extension.instagram.settings.SharedPref;
+import app.jellyfinsta.extension.instagram.settings.preference.widgets.ButtonPref;
 import app.jellyfinsta.extension.instagram.settings.preference.widgets.CategoryPref;
 import app.jellyfinsta.extension.instagram.settings.preference.widgets.GlassSliderPreference;
 import app.jellyfinsta.extension.instagram.settings.preference.widgets.SwitchPref;
@@ -148,7 +149,7 @@ public final class ScreenBuilder {
             addPreference(glassCat, helper.availableWhen(frostSlider, Pref::liquidGlassDock));
             addPreference(glassCat, helper.availableWhen(rimSlider, Pref::liquidGlassDock));
 
-            Preference resetPref = new Preference(context);
+            Preference resetPref = new ButtonPref(context);
             resetPref.setKey("jellyfinsta_liquid_glass_dock_reset");
             resetPref.setTitle(str("jellyfinsta_liquid_glass_dock_reset"));
             resetPref.setPersistent(false);
@@ -206,13 +207,22 @@ public final class ScreenBuilder {
             addPreference(glassCat, helper.availableWhen(resetPref, Pref::liquidGlassDock));
         }
 
-        if (SettingsStatus.forceVideoSeekbar) {
+        if (SettingsStatus.forceVideoSeekbar || SettingsStatus.seekbarGlowDot) {
             PreferenceCategory videoCat = addCategory(str("jellyfinsta_category_video"));
-            addPreference(videoCat, helper.switchPreference(
-                    str("jellyfinsta_force_video_seekbar"),
-                    str("jellyfinsta_force_video_seekbar_desc"),
-                    Settings.FORCE_VIDEO_SEEKBAR
-            ));
+            if (SettingsStatus.forceVideoSeekbar) {
+                addPreference(videoCat, helper.switchPreference(
+                        str("jellyfinsta_force_video_seekbar"),
+                        str("jellyfinsta_force_video_seekbar_desc"),
+                        Settings.FORCE_VIDEO_SEEKBAR
+                ));
+            }
+            if (SettingsStatus.seekbarGlowDot) {
+                addPreference(videoCat, helper.switchPreference(
+                        str("jellyfinsta_seekbar_glow_dot"),
+                        str("jellyfinsta_seekbar_glow_dot_desc"),
+                        Settings.SEEKBAR_GLOW_DOT
+                ));
+            }
         }
 
         if (SettingsStatus.previewChats) {

@@ -239,9 +239,9 @@ public class LiquidGlassDockTest {
         long adjustedPx = LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag);
         assertEquals(pxTag | 204L, adjustedPx);
 
-        // Scrubber sits right on the Reels bottom edge above the capsule (+4dp at density=1 -> 200px)
-        assertEquals(200.0d, Double.longBitsToDouble(LiquidGlassDock.adjustReelsScrubberBottomDimen(Double.doubleToRawLongBits(0.0d))), 0.01d);
-        assertEquals(pxTag | 200L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        // Scrubber sits right on the Reels bottom edge above the capsule (+1dp at density=1 -> 197px)
+        assertEquals(197.0d, Double.longBitsToDouble(LiquidGlassDock.adjustReelsScrubberBottomDimen(Double.doubleToRawLongBits(0.0d))), 0.01d);
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
         // Edge-to-edge mode seats the scrubber flush on top of the dock (newBarH = 184, 0dp gap)
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, true);

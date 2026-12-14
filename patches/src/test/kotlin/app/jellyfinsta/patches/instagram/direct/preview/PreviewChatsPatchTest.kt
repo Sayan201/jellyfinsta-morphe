@@ -308,4 +308,52 @@ class PreviewChatsPatchTest {
             },
         )
     }
+
+    @Test
+    fun `installOpenThreadBridge preserves p0 activity register on 4-register stub`() {
+        val openThreadStub = compileMethod(
+            definingClass = "Lfixture/Bridge;",
+            name = "openThread",
+            params = listOf(
+                "Ljava/lang/Object;",
+                "Ljava/lang/Object;",
+                "Ljava/lang/Object;",
+                "Ljava/lang/Object;",
+            ),
+            returnType = "Z",
+            isStatic = true,
+            registers = 4,
+            body = """
+                const/4 v0, 0x0
+                return v0
+            """,
+        )
+
+        installOpenThreadBridge(
+            openThreadStub,
+            "Lfixture/LauncherBase;",
+            "create",
+            "Lfixture/LauncherImpl;",
+            "Lfixture/AnalyticsModule;",
+            "Lfixture/LauncherImpl;",
+            "setThreadKey",
+            "launch",
+        )
+
+        val impl = openThreadStub.implementation!!
+        val insns = impl.instructions.toList()
+        val inboxInstr = insns.first {
+            it.opcode == Opcode.CONST_STRING &&
+                ((it as ReferenceInstruction).reference as? com.android.tools.smali.dexlib2.iface.reference.StringReference)?.string == "inbox"
+        } as com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+        assertTrue(impl.registerCount >= 5)
+        assertTrue(inboxInstr.registerA >= 4)
+        val factoryCall = insns.first {
+            ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name == "create"
+        } as com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+        assertEquals(0, factoryCall.registerC)
+        assertEquals(1, factoryCall.registerD)
+        assertEquals(2, factoryCall.registerE)
+        assertEquals(inboxInstr.registerA, factoryCall.registerF)
+    }
 }

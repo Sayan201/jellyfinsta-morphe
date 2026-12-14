@@ -17,6 +17,7 @@ public final class SettingsStatus {
     public static boolean liquidGlassDock = false;
     public static boolean previewChats = false;
     public static boolean forceVideoSeekbar = false;
+    public static boolean seekbarGlowDot = false;
 
     private SettingsStatus() {}
 
@@ -36,12 +37,17 @@ public final class SettingsStatus {
         forceVideoSeekbar = true;
     }
 
+    public static void seekbarGlowDot() {
+        seekbarGlowDot = true;
+    }
+
     public static void loadStatusMap() {
         FLAGS.clear();
         FLAGS.put(str("jellyfinsta_title_settings"), addSettings);
         FLAGS.put(str("jellyfinsta_liquid_glass_dock"), liquidGlassDock);
         FLAGS.put(str("jellyfinsta_preview_chats"), previewChats);
         FLAGS.put(str("jellyfinsta_force_video_seekbar"), forceVideoSeekbar);
+        FLAGS.put(str("jellyfinsta_seekbar_glow_dot"), seekbarGlowDot);
     }
 
     public static void load() {

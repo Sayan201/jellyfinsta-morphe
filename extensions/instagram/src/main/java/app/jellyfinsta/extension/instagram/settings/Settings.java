@@ -48,4 +48,6 @@ public final class Settings {
 
     public static final BooleanSetting FORCE_VIDEO_SEEKBAR =
             new BooleanSetting("force_video_seekbar", true, NOT_REQUIRED);
+    public static final BooleanSetting SEEKBAR_GLOW_DOT =
+            new BooleanSetting("seekbar_glow_dot", true, NOT_REQUIRED);
 }

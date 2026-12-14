@@ -1,15 +1,18 @@
 package app.jellyfinsta.patches.instagram.misc.reels
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ForceVideoSeekbarPatchTest {
@@ -81,5 +84,32 @@ class ForceVideoSeekbarPatchTest {
         val calls = binder.implementation!!.instructions
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(calls.any { it.name == "shouldForceSeekbar" })
+    }
+
+    @Test
+    fun `installVideoScrubberGlowDotOnClass adds public synchronized onDraw idempotently`() {
+        val seekBarClass = MutableClass(
+            ImmutableClassDef(
+                "Lcom/instagram/ui/mediaactions/VideoScrubberSeekBar;",
+                AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
+                "Landroidx/appcompat/widget/AppCompatSeekBar;",
+                emptyList(),
+                null,
+                emptySet(),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+
+        assertTrue(installVideoScrubberGlowDotOnClass(seekBarClass))
+        assertFalse(installVideoScrubberGlowDotOnClass(seekBarClass))
+
+        val onDraw = seekBarClass.methods.single { it.name == "onDraw" }
+        assertTrue(AccessFlags.PUBLIC.isSet(onDraw.accessFlags))
+        assertTrue(AccessFlags.DECLARED_SYNCHRONIZED.isSet(onDraw.accessFlags))
+        val calls = onDraw.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(calls.any { it.name == "onDraw" && it.definingClass == "Landroidx/appcompat/widget/AppCompatSeekBar;" })
+        assertTrue(calls.any { it.name == "drawSeekbarGlowDot" })
     }
 }

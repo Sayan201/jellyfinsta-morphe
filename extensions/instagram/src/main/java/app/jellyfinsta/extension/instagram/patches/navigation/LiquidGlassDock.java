@@ -483,7 +483,7 @@ public final class LiquidGlassDock {
     }
 
     public static long adjustReelsScrubberBottomDimen(long stockDimen) {
-        return adjustReelsBottomDimen(stockDimen, 4, 0);
+        return adjustReelsBottomDimen(stockDimen, 1, 0);
     }
 
     private static long adjustReelsBottomDimen(long stockDimen, int capsuleGapDp, int edgeToEdgeGapDp) {
