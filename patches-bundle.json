@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T07:13:00",
-  "description": "## [3.15.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.0) (2026-12-14)\n\n### ✨ Features & Compatibility\n\n* **Instagram 458.0.0.58.163:** Updated target version (`386421780`) and synced `crimera/piko` `v3.13.0-dev.2` fixes (`ProfileInfoEntity` self-profile resolver, `Hide ads` dynamic `Media` class & `ContextualFeedFilter` fingerprint, and `UI` theme/icon updates for `458.0.0.58.163`).\n",
-  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.15.0/patches-3.15.0.mpp",
+  "created_at": "2026-12-14T07:23:00",
+  "description": "## [3.15.1](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.1) (2026-12-14)\n\n### 🐛 Bug Fixes\n\n* **Liquid glass navigation dock:** Updated `UpdateTabBarBackgroundColorFingerprint` (`Paint.setColor` + `Drawable.invalidateSelf`) for **Instagram `458.0.0.58.163`**.\n",
+  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.15.1/patches-3.15.1.mpp",
   "signature_download_url": null,
-  "version": "3.15.0"
+  "version": "3.15.1"
 }
