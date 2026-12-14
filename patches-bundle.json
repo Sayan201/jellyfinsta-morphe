@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T08:15:11",
-  "description": "## [3.15.2-dev.2](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.2-dev.2) (2026-12-14)\n\n### \ud83d\udc1b Bug Fixes\n\n* **Liquid glass navigation dock:** Fix `ReelsAttachedScrubberDimenFingerprint` to match 9-arg `invoke-static/range` (`03Yc.A0L`) on **Instagram `458.0.0.58.163`** so the Reels seekbar lifts cleanly above the capsule.\n* **Preview chats:** Switch chat menu action row away from `THREAD_LEVEL_DEBUG` (`AUDIO_CALL` / `VIDEO_CALL` preferred) so Piko's `MarkChatAsRead` `ObjectBrowser` no longer hijacks tapping Preview, and add `Hide Instagram Plus upsell` (enabled by default).\n",
-  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.15.2-dev.2/patches-3.15.2-dev.2.mpp",
+  "created_at": "2026-12-14T09:25:07",
+  "description": "## [3.15.2-dev.3](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.2-dev.3) (2026-12-14)\n\n### \u2728 Features\n\n* **Force video seekbar:** New patch (toggleable under **Jellyfinsta settings -> Reels**) that bypasses duration/scrubber gates and enables scrubber MobileConfig flags so every Reel and video shows an interactive seekbar.\n* **Preview chats:** Redesigned DM preview UI matching Instagram chat bubbles (gradient self bubbles, grouped corners, Ghost Mode indicator, quick Open chat action) with clickable Reel/Post cards that open threads in temporary Ghost Preview mode without sending read receipts.\n\n### \ud83d\udc1b Bug Fixes\n\n* **Liquid glass navigation dock:** Increase Reels seekbar clearance (`4dp`) and ignore touches in the transparent top inset / capsule top guard (`4dp`) so dragging the Reels seekbar no longer opens or slides the capsule dock.\n",
+  "download_url": "https://github.com/Sayan201/jellyfinsta-morphe/releases/download/v3.15.2-dev.3/patches-3.15.2-dev.3.mpp",
   "signature_download_url": null,
-  "version": "3.15.2-dev.2"
+  "version": "3.15.2-dev.3"
 }

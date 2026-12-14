@@ -34,15 +34,16 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 
 - **Liquid glass navigation dock**: Translucent floating capsule (or full-width edge-to-edge dock) with Android 13+ AGSL refraction, Android 12+ RenderEffect blur fallback, spring droplet indicator, interactive finger-glide tab scrubber, Reels UI lift toggle, and live sliders in **Jellyfinsta settings** (Height, Maximum width, Button spacing, Frost, Rim brightness).
 - **Zero conflict with Piko**: Isolated extension namespace (`app.jellyfinsta.extension.*`), preferences (`jellyfinsta_settings`), and settings entry (`Jellyfinsta settings` on Profile + app icon long-press shortcut) so you can combine Jellyfinsta with any other Piko Instagram patches.
-- **Preview chats**: Long press any chat in your messages to preview recent messages without sending Seen, with configurable sub-settings under **Jellyfinsta settings -> Messages** (Quick reply box, Mark as read button, Show timestamps, Hide system notices, and Keep chat menu above dock).
+- **Force video seekbar**: Forces every Reel and video (including short clips and saved-audio Reels) to display an interactive seekbar, toggleable under **Jellyfinsta settings -> Reels**.
+- **Preview chats**: Long press any chat in your messages to preview recent messages with Instagram-styled DM bubbles, open shared Reels/Posts or the full thread in temporary Ghost Mode without sending Seen, and configure sub-settings under **Jellyfinsta settings -> Messages**.
 - **Essential brosssh patches updated for 458.0.0.58.163**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
 
 ## ⚙️ Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.15.2-dev.2](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.2-dev.2)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;7 patches total
+> **[v3.15.2-dev.3](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.2-dev.3)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;8 patches total
 <details open>
-<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;7 patches</summary>
+<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;8 patches</summary>
 <br>
 
 **🎯 Supported versions:**
@@ -54,6 +55,7 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 |----------|----------------|-----------|
 | [Bypass signature check](#bypass-signature-check) |  |  |
 | [Clone](#clone) | Changes the package name and the app name. This allows you to install the patched app alongside the original Instagram app.<br>Caution: Do not select the official Morphe's "Change package name" universal patch. | • Package name<br>• App name |
+| [Force video seekbar](#force-video-seekbar) | Forces every Reel and video (including short clips and saved-audio Reels) to display an interactive seekbar |  |
 | [Hide Instants](#hide-instants) | Hides Instants from DMs page. |  |
 | [Hide Threads profile button](#hide-threads-profile-button) | Hides the Threads button from the profile page action bar (top right of the profile page). |  |
 | [Hide ads](#hide-ads) |  |  |
