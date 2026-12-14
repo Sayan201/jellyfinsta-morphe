@@ -88,7 +88,8 @@ private object UpdateTabBarBackgroundColorFingerprint : Fingerprint(
     parameters = listOf(VIEW, "I"),
     returnType = "V",
     filters = listOf(
-        methodCall(definingClass = "Landroid/graphics/drawable/DrawableWrapper;", name = "getDrawable"),
+        methodCall(definingClass = "Landroid/graphics/Paint;", name = "setColor"),
+        methodCall(definingClass = "Landroid/graphics/drawable/Drawable;", name = "invalidateSelf"),
     ),
 )
 
