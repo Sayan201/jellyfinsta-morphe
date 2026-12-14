@@ -8,7 +8,7 @@
 
 ## 🕹️ Usage
 
-Jellyfinsta Morphe targets **Instagram `456.0.0.53.78`** and is built to work cleanly both **standalone** and **alongside [Piko](https://github.com/crimera/piko)** in Morphe Expert Mode (with isolated `Jellyfinsta settings` on your profile and launcher icon shortcut).
+Jellyfinsta Morphe targets **Instagram `458.0.0.58.163`** and is built to work cleanly both **standalone** and **alongside [Piko](https://github.com/crimera/piko)** in Morphe Expert Mode (with isolated `Jellyfinsta settings` on your profile and launcher icon shortcut).
 
 ### Morphe Manager
 
@@ -20,7 +20,7 @@ Tap the button below to add **Jellyfinsta** as a patch source in Morphe Manager:
 
 Then patch Instagram:
 1. Tap the **Instagram** app icon in Morphe Manager.
-2. Select the original `.apkm` / `.apk` for **Instagram `456.0.0.53.78`**.
+2. Select the original `.apkm` / `.apk` for **Instagram `458.0.0.58.163`**.
 3. Pick the patches you want (optional: enable **Expert Mode** in Morphe Manager if combining with other Piko Instagram patches).
 4. Wait for patching to complete and install.
 
@@ -35,19 +35,19 @@ java -jar cli.jar patch --patches patches.mpp input.apkm
 - **Liquid glass navigation dock**: Translucent floating capsule (or full-width edge-to-edge dock) with Android 13+ AGSL refraction, Android 12+ RenderEffect blur fallback, spring droplet indicator, interactive finger-glide tab scrubber, Reels UI lift toggle, and live sliders in **Jellyfinsta settings** (Height, Maximum width, Button spacing, Frost, Rim brightness).
 - **Zero conflict with Piko**: Isolated extension namespace (`app.jellyfinsta.extension.*`), preferences (`jellyfinsta_settings`), and settings entry (`Jellyfinsta settings` on Profile + app icon long-press shortcut) so you can combine Jellyfinsta with any other Piko Instagram patches.
 - **Preview chats**: Long press any chat in your messages to preview recent messages without sending Seen, with configurable sub-settings under **Jellyfinsta settings -> Messages** (Quick reply box, Mark as read button, Show timestamps, Hide system notices, and Keep chat menu above dock).
-- **Essential brosssh patches updated for 456.0.0.53.78**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
+- **Essential brosssh patches updated for 458.0.0.58.163**: `Bypass signature check`, `Clone` (`com.instagram.android.jellyfinsta` / `Jellyfinsta`), `Hide Instants`, `Hide Threads profile button`, and `Hide ads`.
 
 ## ⚙️ Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.14.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.14.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;7 patches total
+> **[v3.15.0](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;7 patches total
 <details open>
 <summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;7 patches</summary>
 <br>
 
 **🎯 Supported versions:**
 
-| 456.0.0.53.78 |
+| 458.0.0.58.163 |
 | :---: |
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
