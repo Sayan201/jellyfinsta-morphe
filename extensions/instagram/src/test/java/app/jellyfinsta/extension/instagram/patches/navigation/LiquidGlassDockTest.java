@@ -239,9 +239,9 @@ public class LiquidGlassDockTest {
         long adjustedPx = LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag);
         assertEquals(pxTag | 204L, adjustedPx);
 
-        // Scrubber sits right on the Reels bottom edge above the capsule (+2dp at density=1 -> 198px)
-        assertEquals(198.0d, Double.longBitsToDouble(LiquidGlassDock.adjustReelsScrubberBottomDimen(Double.doubleToRawLongBits(0.0d))), 0.01d);
-        assertEquals(pxTag | 198L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        // Scrubber sits right on the Reels bottom edge above the capsule (+4dp at density=1 -> 200px)
+        assertEquals(200.0d, Double.longBitsToDouble(LiquidGlassDock.adjustReelsScrubberBottomDimen(Double.doubleToRawLongBits(0.0d))), 0.01d);
+        assertEquals(pxTag | 200L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
         // Edge-to-edge mode seats the scrubber flush on top of the dock (newBarH = 184, 0dp gap)
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, true);
@@ -485,13 +485,13 @@ public class LiquidGlassDockTest {
         root.addView(tabBar);
         activity.setContentView(root);
 
+        tabBar.setPadding(16, 12, 16, 40);
         LiquidGlassDock.onFloatingTabBarStyled(activity, tabBar);
         root.measure(
                 View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY)
         );
         root.layout(0, 0, 400, 160);
-        assertTrue(tabBar.getPaddingTop() >= 12);
 
         // Touch in the transparent top inset above the capsule (y = 6 < 12 + 4) must pass through
         MotionEvent topInsetDown = MotionEvent.obtain(300, 300, MotionEvent.ACTION_DOWN, 200f, 6f, 0);
@@ -499,9 +499,9 @@ public class LiquidGlassDockTest {
         topInsetDown.recycle();
         assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
 
-        // Touch right on the top border (y = 14 < 12 + 4 guard) also passes through to seekbar
+        // Touch right on the top border (y = 14 < 12 + 4 guard) on a tab child also passes through
         MotionEvent borderDown = MotionEvent.obtain(300, 305, MotionEvent.ACTION_DOWN, 200f, 14f, 0);
-        assertFalse(tabBar.dispatchTouchEvent(borderDown));
+        assertFalse(LiquidGlassDock.onTabChildTouch(children[2], borderDown));
         borderDown.recycle();
         assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
 

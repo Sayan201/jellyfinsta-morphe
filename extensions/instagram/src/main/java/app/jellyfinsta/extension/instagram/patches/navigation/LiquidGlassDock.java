@@ -1256,10 +1256,8 @@ public final class LiquidGlassDock {
             }
 
             // setBackground resets View padding to the Drawable's padding, so restore Instagram's
-            // icon centering padding immediately afterward. In capsule mode keep top padding at
-            // least equal to floatingInsets.top so tab children never overlap above the capsule.
-            int newPadT = config.capsuleShape ? Math.max(basePadT, floatingInsets.top) : basePadT;
-            tabBar.setPadding(newPadL, newPadT, newPadR, newPadB);
+            // icon centering padding immediately afterward.
+            tabBar.setPadding(newPadL, basePadT, newPadR, newPadB);
             drawable.setContentAreaMetrics(scaledCapH, baseBottomSystemInset);
 
             ViewGroup.LayoutParams lp = tabBar.getLayoutParams();
