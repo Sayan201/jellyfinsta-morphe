@@ -1508,7 +1508,28 @@ public final class LiquidGlassDock {
                 boolean fromBar
         ) {
             Rect barBounds = drawable.getBounds();
-            if (barBounds.isEmpty()) {
+            int left;
+            int top;
+            int right;
+            int bottom;
+            if (!barBounds.isEmpty()) {
+                left = barBounds.left;
+                top = barBounds.top;
+                right = barBounds.right;
+                bottom = barBounds.bottom;
+            } else if (tabBar.getWidth() > 0 && tabBar.getHeight() > 0) {
+                Rect bgPad = new Rect();
+                Drawable bg = tabBar.getBackground();
+                if (bg != null) {
+                    bg.getPadding(bgPad);
+                } else if (readConfig().capsuleShape) {
+                    bgPad.set(floatingInsets);
+                }
+                left = bgPad.left;
+                top = bgPad.top;
+                right = Math.max(left, tabBar.getWidth() - bgPad.right);
+                bottom = Math.max(top, tabBar.getHeight() - bgPad.bottom);
+            } else {
                 return !fromBar;
             }
             float localX = fromBar ? event.getX() : targetView.getLeft() + event.getX();
@@ -1516,13 +1537,13 @@ public final class LiquidGlassDock {
             // Keep a small top pass-through margin along the capsule top border so seeking the
             // Reels scrubber right above the capsule never triggers the dock capsule slider.
             float topGuardPx = readConfig().capsuleShape ? (4f * density) : (2f * density);
-            if (localY < barBounds.top + topGuardPx) {
+            if (localY < top + topGuardPx) {
                 return false;
             }
             if (fromBar) {
-                return localX >= barBounds.left
-                        && localX <= barBounds.right
-                        && localY <= barBounds.bottom;
+                return localX >= left
+                        && localX <= right
+                        && localY <= bottom;
             }
             return true;
         }
