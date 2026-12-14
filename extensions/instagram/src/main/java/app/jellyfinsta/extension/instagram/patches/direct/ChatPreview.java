@@ -322,7 +322,7 @@ public final class ChatPreview {
 
     public static void onNativeThreadLaunch() {
         if (!launchingGhostThread) {
-            endGhostSession();
+            endGhostSession(true);
         }
     }
 
@@ -335,7 +335,7 @@ public final class ChatPreview {
 
     public static void onThreadFragmentDestroyed(Object fragment) {
         if (fragment != null && ghostFragmentRef.get() == fragment) {
-            endGhostSession();
+            endGhostSession(true);
         }
     }
 
@@ -353,11 +353,21 @@ public final class ChatPreview {
     }
 
     static void endGhostSession() {
+        endGhostSession(false);
+    }
+
+    static void endGhostSession(boolean notifyIfAttached) {
+        boolean wasActiveAndEntered = ghostSessionActive && ghostFragmentRef.get() != null;
         ghostSessionActive = false;
         ghostThreadId = null;
         awaitingGhostFragmentAttach = false;
         pendingScrollMessageId = null;
         ghostFragmentRef = new WeakReference<>(null);
+        if (notifyIfAttached && wasActiveAndEntered) {
+            MAIN_HANDLER.post(() -> Utils.showToastShort(
+                    labelText("jellyfinsta_preview_ghost_ended", "Exited Ghost preview • Read receipts resumed")
+            ));
+        }
     }
 
     static boolean isGhostSessionActive() {

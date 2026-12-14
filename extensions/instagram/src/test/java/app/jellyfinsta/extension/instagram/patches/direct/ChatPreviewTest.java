@@ -281,13 +281,18 @@ public class ChatPreviewTest {
         ChatPreview.applyPendingScrollTarget(bundle);
         assertEquals("item_42", bundle.getString("DirectFragment.DIRECT_FRAGMENT_ARGUMENT_SCROLL_TO_MESSAGE_ID"));
 
-        // Fragment attachment and destruction end ghost mode automatically
+        // Fragment attachment and destruction end ghost mode automatically and notify user
         Object frag = new Object();
         ChatPreview.onThreadFragmentCreated(frag);
         assertTrue(ChatPreview.shouldSuppressSeen("thread_99"));
         ChatPreview.onThreadFragmentDestroyed(frag);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertFalse(ChatPreview.isGhostSessionActive());
         assertFalse(ChatPreview.shouldSuppressSeen("thread_99"));
+        assertEquals(
+                "Exited Ghost preview • Read receipts resumed",
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast()
+        );
 
         // Normal inbox open also clears any active ghost session
         assertTrue(ChatPreview.openInGhostMode(activity, new Object(), "thread_99", new Object(), null));

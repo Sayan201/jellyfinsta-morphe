@@ -47,6 +47,7 @@
     <string name="jellyfinsta_preview_ghost_badge">Ghost Mode</string>
     <string name="jellyfinsta_preview_open_chat">Open chat</string>
     <string name="jellyfinsta_preview_ghost_active">Ghost preview • Read receipts paused</string>
+    <string name="jellyfinsta_preview_ghost_ended">Exited Ghost preview • Read receipts resumed</string>
     <string name="jellyfinsta_preview_tap_to_view">Tap to view without read receipt</string>
     <string name="jellyfinsta_preview_loading">Loading</string>
     <string name="jellyfinsta_preview_write_hint">Write a message</string>
