@@ -205,18 +205,15 @@ private object ReelsAttachedScrubberDimenFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
     strings = listOf("trans_key_scrubber"),
     filters = listOf(
-        literal(0x7ff9000000000000L),
         methodCall(
             name = "<init>",
             parameters = listOf("J"),
             returnType = "V",
             opcode = Opcode.INVOKE_DIRECT,
-            location = MatchAfterWithin(4),
         ),
         methodCall(
             parameters = listOf("L", "L", "L", "L", "L", "L", "L", "L", "L"),
-            opcode = Opcode.INVOKE_STATIC,
-            location = MatchAfterWithin(12),
+            location = MatchAfterWithin(15),
         ),
         string("trans_key_scrubber"),
     ),
@@ -521,7 +518,7 @@ val liquidGlassNavigationDockPatch =
                 installReelsBottomDimenHook(it.method, initIndex)
             }
             (ReelsAttachedScrubberFingerprint.matchOrNull()?.let { it to it.instructionMatches.first().index }
-                ?: ReelsAttachedScrubberDimenFingerprint.matchOrNull()?.let { it to it.instructionMatches[1].index })
+                ?: ReelsAttachedScrubberDimenFingerprint.matchOrNull()?.let { it to it.instructionMatches.first().index })
                 ?.let { (match, initIndex) ->
                     installReelsBottomDimenHook(
                         match.method,
