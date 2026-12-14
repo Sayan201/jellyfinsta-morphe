@@ -478,6 +478,7 @@ public class LiquidGlassDockTest {
         for (int i = 0; i < 4; i++) {
             FrameLayout child = new FrameLayout(activity);
             child.setClickable(true);
+            child.setOnTouchListener((v, ev) -> LiquidGlassDock.onTabChildTouch(v, ev));
             children[i] = child;
             tabBar.addView(child, new LinearLayout.LayoutParams(92, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -499,23 +500,26 @@ public class LiquidGlassDockTest {
         topInsetDown.recycle();
         assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
 
-        // Touch right on the top border (y = 14 < 12 + 4 guard) on a tab child also passes through
-        MotionEvent borderDown = MotionEvent.obtain(300, 305, MotionEvent.ACTION_DOWN, 200f, 14f, 0);
+        // Horizontal swipe right on the top border (child local y = 2 -> bar y = 14 < 12 + 4) must not engage slider
+        MotionEvent borderDown = MotionEvent.obtain(300, 305, MotionEvent.ACTION_DOWN, 50f, 2f, 0);
         assertFalse(LiquidGlassDock.onTabChildTouch(children[2], borderDown));
         borderDown.recycle();
+        MotionEvent borderMove = MotionEvent.obtain(300, 310, MotionEvent.ACTION_MOVE, 130f, 2f, 0);
+        assertFalse(LiquidGlassDock.onTabChildTouch(children[2], borderMove));
+        borderMove.recycle();
         assertFalse(LiquidGlassDock.isDraggingForTest(tabBar));
 
         // Touch inside the capsule body (y = 50) still engages dock tracking & horizontal drag
-        MotionEvent insideDown = MotionEvent.obtain(300, 310, MotionEvent.ACTION_DOWN, 200f, 50f, 0);
+        MotionEvent insideDown = MotionEvent.obtain(300, 315, MotionEvent.ACTION_DOWN, 200f, 50f, 0);
         assertTrue(tabBar.dispatchTouchEvent(insideDown));
         insideDown.recycle();
 
-        MotionEvent insideDrag = MotionEvent.obtain(300, 326, MotionEvent.ACTION_MOVE, 300f, 50f, 0);
+        MotionEvent insideDrag = MotionEvent.obtain(300, 330, MotionEvent.ACTION_MOVE, 300f, 50f, 0);
         assertTrue(tabBar.dispatchTouchEvent(insideDrag));
         insideDrag.recycle();
         assertTrue(LiquidGlassDock.isDraggingForTest(tabBar));
 
-        MotionEvent insideUp = MotionEvent.obtain(300, 340, MotionEvent.ACTION_UP, 300f, 50f, 0);
+        MotionEvent insideUp = MotionEvent.obtain(300, 345, MotionEvent.ACTION_UP, 300f, 50f, 0);
         assertTrue(tabBar.dispatchTouchEvent(insideUp));
         insideUp.recycle();
     }
