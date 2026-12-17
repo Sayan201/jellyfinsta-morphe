@@ -103,6 +103,11 @@ class LiquidGlassNavigationDockPatchTest {
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(bridgeCalls.any { it.definingClass == "Lfixture/MainTabUtil;" && it.name == "setTabBarVisibility" })
 
+        installNativeTabBarVisibilityGuard(target)
+        val guardCalls = target.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(guardCalls.any { it.name == "onNativeTabBarVisibilityRequested" })
+
         val onResume = instanceMethod("Lfixture/SettingsScreenFragment;", "onResume", emptyList(), 2, "return-void")
         installSettingsScreenOpenedHook(onResume)
         val openCalls = onResume.implementation!!.instructions

@@ -448,6 +448,22 @@ internal fun installSetNativeTabBarVisibilityBridge(
     )
 }
 
+internal fun installNativeTabBarVisibilityGuard(method: MutableMethod) {
+    val actReg = parameterRegisterStart(method)
+    val visReg = actReg + 1
+
+    method.addInstructions(
+        0,
+        """
+        move-object/from16 t0, v$actReg
+        move/from16 t1, v$visReg
+        invoke-static {t0, t1}, $EXTENSION->onNativeTabBarVisibilityRequested(${ACTIVITY}I)I
+        move-result t0
+        move/from16 v$visReg, t0
+        """.trimIndent(),
+    )
+}
+
 internal fun installSettingsScreenOpenedHook(method: MutableMethod) {
     val thisReg = parameterRegisterStart(method)
     method.addInstructions(
@@ -532,6 +548,7 @@ val liquidGlassNavigationDockPatch =
                     SetNativeTabBarVisibilityBridgeFingerprint.method,
                     target.method,
                 )
+                installNativeTabBarVisibilityGuard(target.method)
             }
             if (SettingsScreenFragmentFingerprint.matchOrNull() != null) {
                 SettingsScreenOnViewCreatedFingerprint.matchOrNull()?.let {
