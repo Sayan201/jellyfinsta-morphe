@@ -88,6 +88,7 @@ public final class LiquidGlassDock {
     private static final WeakHashMap<Activity, Integer> LAST_NATIVE_TAB_BAR_VISIBILITY = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Integer> PRE_HIDE_TAB_BAR_VISIBILITY = new WeakHashMap<>();
     private static final WeakHashMap<FragmentActivity, Boolean> REGISTERED_FRAGMENT_TRACKERS = new WeakHashMap<>();
+    private static final WeakHashMap<FragmentManager, Boolean> OBSERVED_FRAGMENT_MANAGERS = new WeakHashMap<>();
     private static final Set<Class<?>> KNOWN_TAB_HOST_CLASSES =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Set<Class<?>> KNOWN_CLIPS_FRAGMENT_CLASSES =
@@ -524,6 +525,7 @@ public final class LiquidGlassDock {
             LAST_NATIVE_TAB_BAR_VISIBILITY.clear();
             PRE_HIDE_TAB_BAR_VISIBILITY.clear();
             REGISTERED_FRAGMENT_TRACKERS.clear();
+            OBSERVED_FRAGMENT_MANAGERS.clear();
         }
         KNOWN_TAB_HOST_CLASSES.clear();
         KNOWN_CLIPS_FRAGMENT_CLASSES.clear();
@@ -1167,6 +1169,7 @@ public final class LiquidGlassDock {
                     Activity activity = f.getActivity();
                     if (activity == null) return;
                     if (isClipsViewerFragment(f, view)) {
+                        ensureBackStackListener(fm);
                         if (isPushedClipsContext(fm, f, activity, view)) {
                             onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
                         } else {
@@ -1204,6 +1207,35 @@ public final class LiquidGlassDock {
                     }
                 }
             };
+
+    private static void ensureBackStackListener(@NonNull FragmentManager fm) {
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            if (Boolean.TRUE.equals(OBSERVED_FRAGMENT_MANAGERS.get(fm))) return;
+            OBSERVED_FRAGMENT_MANAGERS.put(fm, Boolean.TRUE);
+        }
+        final WeakReference<FragmentManager> fmRef = new WeakReference<>(fm);
+        fm.addOnBackStackChangedListener(() -> onFragmentManagerBackStackChanged(fmRef.get()));
+    }
+
+    private static void onFragmentManagerBackStackChanged(@Nullable FragmentManager fm) {
+        if (fm == null || fm.isDestroyed() || !Pref.liquidGlassDock()) return;
+        List<Fragment> fragments = fm.getFragments();
+        Fragment topVisible = null;
+        for (int i = fragments.size() - 1; i >= 0; i--) {
+            Fragment frag = fragments.get(i);
+            if (frag != null && frag.isAdded() && !frag.isRemoving() && !frag.isHidden()
+                    && !(frag instanceof DialogFragment) && frag.getView() != null) {
+                topVisible = frag;
+                break;
+            }
+        }
+        if (topVisible != null && isClipsViewerFragment(topVisible, topVisible.getView())) {
+            Activity activity = topVisible.getActivity();
+            if (activity != null && isPushedClipsContext(fm, topVisible, activity, topVisible.getView())) {
+                onPushedReelStateChanged(topVisible, findEnclosingTabHost(topVisible), activity, true);
+            }
+        }
+    }
 
     private static void ensureFragmentTracker(@Nullable Activity activity) {
         if (!(activity instanceof FragmentActivity)) return;
