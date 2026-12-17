@@ -515,6 +515,19 @@ public final class LiquidGlassDock {
         cachedRootClipsLayoutId = id;
     }
 
+    static String describePushedReelDebugStateForTest(@Nullable Activity activity) {
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            return "pref=" + Pref.liquidGlassDock()
+                    + " trackers=" + REGISTERED_FRAGMENT_TRACKERS.size()
+                    + " observedFms=" + OBSERVED_FRAGMENT_MANAGERS.size()
+                    + " knownClips=" + KNOWN_CLIPS_FRAGMENT_CLASSES.size()
+                    + " knownHosts=" + KNOWN_TAB_HOST_CLASSES.size()
+                    + " pushedReels=" + ACTIVE_PUSHED_REELS.size()
+                    + " rootClipsId=" + cachedRootClipsLayoutId
+                    + " activeHost=" + ACTIVE_TAB_HOSTS.get(activity);
+        }
+    }
+
     static void clearSettingsTrackingForTest() {
         synchronized (ACTIVE_SETTINGS_SCREENS) {
             ACTIVE_SETTINGS_SCREENS.clear();
