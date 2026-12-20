@@ -21,12 +21,12 @@ import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.getReference
-import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.registersUsed
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
@@ -209,12 +209,12 @@ internal fun installTabItemTouchGuardHook(method: MutableMethod) {
     )
 }
 
-private fun MutableClass.findSwipeRefreshField(listenerInterface: String): FieldReference? =
+private fun ClassDef.findSwipeRefreshField(listenerInterface: String): FieldReference? =
     methods
         .filter { it.parameterTypes.size == 1 && it.parameterTypes[0].toString() == listenerInterface && it.returnType == "V" }
         .firstNotNullOfOrNull { setter ->
-            setter.instructions
-                .firstOrNull { instr ->
+            setter.implementation?.instructions
+                ?.firstOrNull { instr ->
                     instr.opcode == Opcode.IPUT_OBJECT &&
                         instr.getReference<FieldReference>()?.let {
                             it.definingClass == type && it.type == listenerInterface
