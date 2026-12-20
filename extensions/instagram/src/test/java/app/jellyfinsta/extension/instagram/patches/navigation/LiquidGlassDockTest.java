@@ -617,16 +617,7 @@ public class LiquidGlassDockTest {
                 .commit();
         homeTabHost.getChildFragmentManager().executePendingTransactions();
 
-        assertTrue(
-                "Expected pushed reel hidden: "
-                        + LiquidGlassDock.describePushedReelDebugStateForTest(activity)
-                        + " backStack=" + homeTabHost.getChildFragmentManager().getBackStackEntryCount()
-                        + " frags=" + homeTabHost.getChildFragmentManager().getFragments().size()
-                        + " added=" + pushedReel.isAdded()
-                        + " resumed=" + pushedReel.isResumed()
-                        + " view=" + pushedReel.getView(),
-                LiquidGlassDock.isPushedReelHiddenFor(activity)
-        );
+        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
         assertEquals(View.GONE, tabBar.getVisibility());
         // Native attempt by pushed Reel to show tabBar must be suppressed to GONE
         assertEquals(View.GONE, LiquidGlassDock.onNativeTabBarVisibilityRequested(activity, View.VISIBLE));
@@ -653,16 +644,7 @@ public class LiquidGlassDockTest {
                 .addToBackStack("feed_reel")
                 .commit();
         homeTabHost.getChildFragmentManager().executePendingTransactions();
-        assertTrue(
-                "Expected pushed reel hidden: "
-                        + LiquidGlassDock.describePushedReelDebugStateForTest(activity)
-                        + " backStack=" + homeTabHost.getChildFragmentManager().getBackStackEntryCount()
-                        + " frags=" + homeTabHost.getChildFragmentManager().getFragments().size()
-                        + " added=" + pushedReel.isAdded()
-                        + " resumed=" + pushedReel.isResumed()
-                        + " view=" + pushedReel.getView(),
-                LiquidGlassDock.isPushedReelHiddenFor(activity)
-        );
+        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
         assertEquals(View.GONE, tabBar.getVisibility());
         assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
@@ -679,16 +661,7 @@ public class LiquidGlassDockTest {
 
         // Popping Profile back to the pushed Reel hides the dock again; popping Reel restores Feed's VISIBLE dock
         homeTabHost.getChildFragmentManager().popBackStackImmediate();
-        assertTrue(
-                "Expected pushed reel hidden: "
-                        + LiquidGlassDock.describePushedReelDebugStateForTest(activity)
-                        + " backStack=" + homeTabHost.getChildFragmentManager().getBackStackEntryCount()
-                        + " frags=" + homeTabHost.getChildFragmentManager().getFragments().size()
-                        + " added=" + pushedReel.isAdded()
-                        + " resumed=" + pushedReel.isResumed()
-                        + " view=" + pushedReel.getView(),
-                LiquidGlassDock.isPushedReelHiddenFor(activity)
-        );
+        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
         assertEquals(View.GONE, tabBar.getVisibility());
 
         homeTabHost.getChildFragmentManager().popBackStackImmediate();
