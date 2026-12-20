@@ -89,6 +89,10 @@ public final class LiquidGlassDock {
     private static final WeakHashMap<Activity, Integer> PRE_HIDE_TAB_BAR_VISIBILITY = new WeakHashMap<>();
     private static final WeakHashMap<FragmentActivity, Boolean> REGISTERED_FRAGMENT_TRACKERS = new WeakHashMap<>();
     private static final WeakHashMap<FragmentManager, Boolean> OBSERVED_FRAGMENT_MANAGERS = new WeakHashMap<>();
+    private static int debugBackStackCallbacks = 0;
+    private static int debugLastBackStackCount = -1;
+    private static int debugLastFgBackStackCount = -1;
+    private static int debugLastCallbackFrags = -1;
     private static final Set<Class<?>> KNOWN_TAB_HOST_CLASSES =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Set<Class<?>> KNOWN_CLIPS_FRAGMENT_CLASSES =
@@ -423,6 +427,9 @@ public final class LiquidGlassDock {
         }
         Fragment tabHost = (Fragment) tabHostObj;
         KNOWN_TAB_HOST_CLASSES.add(tabHost.getClass());
+        if (tabHost.isAdded()) {
+            ensureBackStackListener(tabHost.getChildFragmentManager());
+        }
         onTabHostResumed(tabHost, tabHost.getActivity());
     }
 
@@ -524,7 +531,11 @@ public final class LiquidGlassDock {
                     + " knownHosts=" + KNOWN_TAB_HOST_CLASSES.size()
                     + " pushedReels=" + ACTIVE_PUSHED_REELS.size()
                     + " rootClipsId=" + cachedRootClipsLayoutId
-                    + " activeHost=" + ACTIVE_TAB_HOSTS.get(activity);
+                    + " activeHost=" + ACTIVE_TAB_HOSTS.get(activity)
+                    + " bsCalls=" + debugBackStackCallbacks
+                    + " lastBs=" + debugLastBackStackCount
+                    + " lastBsFrags=" + debugLastCallbackFrags
+                    + " lastFgBs=" + debugLastFgBackStackCount;
         }
     }
 
@@ -539,6 +550,10 @@ public final class LiquidGlassDock {
             PRE_HIDE_TAB_BAR_VISIBILITY.clear();
             REGISTERED_FRAGMENT_TRACKERS.clear();
             OBSERVED_FRAGMENT_MANAGERS.clear();
+            debugBackStackCallbacks = 0;
+            debugLastBackStackCount = -1;
+            debugLastFgBackStackCount = -1;
+            debugLastCallbackFrags = -1;
         }
         KNOWN_TAB_HOST_CLASSES.clear();
         KNOWN_CLIPS_FRAGMENT_CLASSES.clear();
@@ -1119,6 +1134,10 @@ public final class LiquidGlassDock {
                         @Nullable Bundle savedInstanceState
                 ) {
                     if (!Pref.liquidGlassDock()) return;
+                    ensureBackStackListener(fm);
+                    if (isKnownTabHost(f) && f.isAdded()) {
+                        ensureBackStackListener(f.getChildFragmentManager());
+                    }
                     if (KNOWN_CLIPS_FRAGMENT_CLASSES.contains(f.getClass())) {
                         Activity activity = f.getActivity();
                         if (activity != null && isPushedClipsContext(fm, f, activity, null)) {
@@ -1183,6 +1202,7 @@ public final class LiquidGlassDock {
                     if (activity == null) return;
                     if (isClipsViewerFragment(f, view)) {
                         ensureBackStackListener(fm);
+                        debugLastFgBackStackCount = fm.getBackStackEntryCount();
                         if (isPushedClipsContext(fm, f, activity, view)) {
                             onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
                         } else {
@@ -1231,8 +1251,11 @@ public final class LiquidGlassDock {
     }
 
     private static void onFragmentManagerBackStackChanged(@Nullable FragmentManager fm) {
+        debugBackStackCallbacks++;
         if (fm == null || fm.isDestroyed() || !Pref.liquidGlassDock()) return;
+        debugLastBackStackCount = fm.getBackStackEntryCount();
         List<Fragment> fragments = fm.getFragments();
+        debugLastCallbackFrags = fragments.size();
         Fragment topVisible = null;
         for (int i = fragments.size() - 1; i >= 0; i--) {
             Fragment frag = fragments.get(i);
