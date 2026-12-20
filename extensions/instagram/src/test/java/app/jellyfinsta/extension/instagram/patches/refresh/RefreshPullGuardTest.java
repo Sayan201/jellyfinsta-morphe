@@ -426,6 +426,37 @@ public class RefreshPullGuardTest {
     }
 
     @Test
+    public void reelsOverlayFitsCleanlyInsideHostInEdgeToEdgeDockMode() {
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, true);
+        SharedPref.flush();
+        try {
+            FrameLayout clipsRoot = new FrameLayout(activity);
+            clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
+            View reelsRefresh = new View(activity);
+            clipsRoot.addView(reelsRefresh);
+            homeRoot.addView(clipsRoot);
+
+            assertTrue(RefreshPullGuard.interceptRefreshablePull(reelsRefresh, new Object()));
+            ViewGroup overlay = RefreshPullGuard.getActiveReelsOverlayForTest();
+            View card = RefreshPullGuard.getActiveReelsCardForTest();
+            assertNotNull(overlay);
+            assertNotNull(card);
+
+            int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+            FrameLayout.LayoutParams cardLp = (FrameLayout.LayoutParams) card.getLayoutParams();
+            assertTrue("Expected edge-to-edge card width < screenW, got " + cardLp.width, cardLp.width < screenW);
+
+            View morph = overlay.findViewWithTag("jellyfinsta_reels_refresh_blob");
+            assertNotNull(morph);
+            assertTrue("Expected morph width <= screenW, got " + morph.getLayoutParams().width,
+                    morph.getLayoutParams().width <= screenW);
+        } finally {
+            SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
+            SharedPref.flush();
+        }
+    }
+
+    @Test
     public void reelsSwipeRefreshPullIsInterceptedForClipsLayout() {
         FrameLayout clipsRoot = new FrameLayout(activity);
         clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);

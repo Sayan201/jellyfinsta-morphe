@@ -361,6 +361,51 @@ public final class LiquidGlassDock {
                 : Color.argb(washAlpha, 244, 247, 252);
     }
 
+    public static boolean isTouchInDockTopGuard(@Nullable View childView, @Nullable MotionEvent event) {
+        if (childView == null || event == null || !Pref.liquidGlassDock()) return false;
+        DockController controller = findControllerForChild(childView);
+        if (controller == null) return false;
+        View tabBar = controller.tabBarRef.get();
+        if (!(tabBar instanceof ViewGroup)) return false;
+        return !controller.isTouchInsideDockSurface(tabBar, childView, event, false);
+    }
+
+    public static float getDockTopGuardPx(@Nullable Activity activity) {
+        float density = activity != null
+                ? activity.getResources().getDisplayMetrics().density
+                : lastDensity;
+        if (density <= 0f) density = 1f;
+        return readConfig().capsuleShape ? (4f * density) : (2f * density);
+    }
+
+    public static boolean getDockBoundsOnScreen(@Nullable Activity activity, @NonNull Rect outBounds) {
+        if (activity != null && isDockHiddenFor(activity)) {
+            return false;
+        }
+        View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
+        if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
+            int tabBarId = resolveTabBarId();
+            if (tabBarId != 0) {
+                tabBar = activity.findViewById(tabBarId);
+            }
+        }
+        if (tabBar == null || tabBar.getVisibility() != View.VISIBLE
+                || tabBar.getAlpha() <= 0.05f
+                || tabBar.getWidth() <= 0 || tabBar.getHeight() <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        tabBar.getLocationOnScreen(loc);
+        DockController controller = CONTROLLERS.get(tabBar);
+        if (controller != null && !controller.drawable.getBounds().isEmpty()) {
+            Rect b = controller.drawable.getBounds();
+            outBounds.set(loc[0] + b.left, loc[1] + b.top, loc[0] + b.right, loc[1] + b.bottom);
+            return true;
+        }
+        outBounds.set(loc[0], loc[1], loc[0] + tabBar.getWidth(), loc[1] + tabBar.getHeight());
+        return true;
+    }
+
     public static boolean getDockBoundsInWindow(@Nullable Activity activity, @NonNull Rect outBounds) {
         View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
         if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
@@ -572,7 +617,7 @@ public final class LiquidGlassDock {
         return false;
     }
 
-    static boolean isDockHiddenFor(@Nullable Activity activity) {
+    public static boolean isDockHiddenFor(@Nullable Activity activity) {
         return isSettingsHiddenFor(activity) || isPushedReelHiddenFor(activity);
     }
 

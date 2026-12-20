@@ -9,7 +9,11 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.SeekBar;
 
@@ -21,6 +25,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import app.jellyfinsta.extension.instagram.patches.navigation.LiquidGlassDock;
 import app.jellyfinsta.extension.instagram.settings.Settings;
 import app.jellyfinsta.extension.instagram.settings.SettingsStatus;
 import app.jellyfinsta.extension.instagram.settings.SharedPref;
@@ -51,6 +56,8 @@ public class ForceVideoSeekbarTest {
         Utils.setContext(RuntimeEnvironment.getApplication());
         SettingsStatus.seekbarGlowDot = true;
         SharedPref.setBooleanPref(Settings.SEEKBAR_GLOW_DOT.key, true);
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
     }
 
     @Test
@@ -98,5 +105,53 @@ public class ForceVideoSeekbarTest {
 
         assertEquals(25, bar.getProgress());
         assertEquals(0, canvas.circleCount);
+    }
+
+    @Test
+    public void shouldIgnoreDockTouchBlocksDockTapsButPreservesSeekbarAboveAndActiveDrags() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout root = new FrameLayout(activity);
+        FrameLayout tabBar = new FrameLayout(activity);
+        tabBar.setLayoutParams(new FrameLayout.LayoutParams(400, 120));
+        tabBar.setBackground(new InsetDrawable(new ColorDrawable(0xFF191C1F), 16, 12, 16, 24));
+        root.addView(tabBar);
+        SeekBar bar = new SeekBar(activity);
+        root.addView(bar);
+        activity.setContentView(root);
+
+        LiquidGlassDock.onFloatingTabBarStyled(activity, tabBar);
+        root.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY)
+        );
+        root.layout(0, 0, 400, 200);
+        tabBar.layout(0, 80, 400, 200);
+        // Dock surface in window/screen: top = 80 + 12 = 92, bottom = 200 - 24 = 176, guard = 4px (density=1)
+        long now = SystemClock.uptimeMillis();
+
+        // ACTION_DOWN inside capsule body (y = 130 >= 92 + 4) must be ignored by seekbar
+        MotionEvent dockDown = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 200f, 130f, 0);
+        assertTrue(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, dockDown));
+        dockDown.recycle();
+
+        // ACTION_DOWN in top 4px guard border or above capsule (y = 94 < 96) stays seekable
+        MotionEvent guardDown = MotionEvent.obtain(now, now + 5L, MotionEvent.ACTION_DOWN, 200f, 94f, 0);
+        assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, guardDown));
+        guardDown.recycle();
+
+        // ACTION_MOVE / ACTION_UP inside dock must NOT cancel an active seek started above
+        MotionEvent moveInside = MotionEvent.obtain(now, now + 10L, MotionEvent.ACTION_MOVE, 240f, 130f, 0);
+        assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, moveInside));
+        moveInside.recycle();
+
+        MotionEvent upInside = MotionEvent.obtain(now, now + 15L, MotionEvent.ACTION_UP, 240f, 130f, 0);
+        assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, upInside));
+        upInside.recycle();
+
+        // Hidden dock (e.g. pushed Reels) allows seekbar touches everywhere
+        tabBar.setVisibility(View.GONE);
+        MotionEvent hiddenDown = MotionEvent.obtain(now, now + 20L, MotionEvent.ACTION_DOWN, 200f, 130f, 0);
+        assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, hiddenDown));
+        hiddenDown.recycle();
     }
 }

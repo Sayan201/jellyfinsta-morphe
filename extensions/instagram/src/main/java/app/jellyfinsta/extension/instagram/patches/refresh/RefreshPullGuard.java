@@ -63,6 +63,7 @@ import java.lang.reflect.Proxy;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 
 import app.jellyfinsta.extension.instagram.patches.navigation.LiquidGlassDock;
 import app.jellyfinsta.extension.instagram.utils.Pref;
@@ -537,6 +538,11 @@ public final class RefreshPullGuard {
         return best;
     }
 
+    public static boolean isReelsOverlayActive() {
+        ViewGroup overlay = activeReelsOverlayRef != null ? activeReelsOverlayRef.get() : null;
+        return overlay != null && overlay.isAttachedToWindow() && overlay.getVisibility() == View.VISIBLE;
+    }
+
     /**
      * Called at the start of the tab item's onTouch(View, MotionEvent).
      * Intercepts re-taps on already-selected Reels or Home tabs when their respective guard is on.
@@ -551,6 +557,11 @@ public final class RefreshPullGuard {
             switch (action) {
                 case MotionEvent.ACTION_DOWN: {
                     tabTouchMoved = false;
+                    // Ignore touches on the top pass-through border reserved for the Reels seekbar
+                    if (LiquidGlassDock.isTouchInDockTopGuard(view, event)) {
+                        clearTabTouchState();
+                        return false;
+                    }
                     tabDownRawX = event.getRawX();
                     tabDownRawY = event.getRawY();
                     boolean selected = view.isSelected();
@@ -654,6 +665,9 @@ public final class RefreshPullGuard {
         int dockTopFromBottom = LiquidGlassDock.getDockTopFromBottomPx(activity);
         int endMarginPx = computeUndoEndMarginPx(activity, host, density);
 
+        int morphW = 0;
+        int morphH = 0;
+        int padH = dp(context, 30);
         if (host != null) {
             View staleBtn = host.findViewWithTag(UNDO_BUTTON_TAG);
             if (staleBtn != null) {
@@ -666,12 +680,11 @@ public final class RefreshPullGuard {
 
             // Padded non-interactive morph layer anchored right on the capsule top-right edge
             // so concave liquid fillets & soft shadow NEVER clip into a square bounding box!
-            int padH = dp(context, 30);
             int padTop = dp(context, 28);
             int morphRightMargin = Math.max(0, endMarginPx - padH);
             int actualRightPad = endMarginPx - morphRightMargin;
-            int morphW = sizePx + padH + actualRightPad;
-            int morphH = gapPx + sizePx + padTop;
+            morphW = sizePx + padH + actualRightPad;
+            morphH = gapPx + sizePx + padTop;
             morphView = new LiquidBlobMorphView(activity, context, dark, false);
             morphView.setTag(UNDO_BLOB_TAG);
             morphView.setClickable(false);
@@ -776,7 +789,7 @@ public final class RefreshPullGuard {
         );
         pendingHomeRefresh = pending;
         if (undoButton != null && morphView != null) {
-            animateUndoBlobUnfold(pending, morphView, undoButton, sizePx, gapPx, density);
+            animateUndoBlobUnfold(pending, morphView, undoButton, morphW, morphH, padH, sizePx, gapPx, density);
         }
         mainHandler().postDelayed(fireRunnable, timeoutMs);
     }
@@ -899,27 +912,33 @@ public final class RefreshPullGuard {
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
 
-        // Match popup width (length) exactly to the bottom capsule dock
+        // Match popup width (length) exactly to the bottom capsule dock in capsule mode,
+        // or inset cleanly inside screen edges in edge-to-edge dock mode.
+        boolean capsuleMode = Pref.liquidGlassDockCapsule();
         Rect dockBounds = new Rect();
+        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+        int hostW = host.getWidth() > 0 ? host.getWidth() : screenW;
+        int sideInsetPx = dp(activity, 14);
         int widthPx;
         float horizontalOffsetPx = 0f;
-        if (host.getWidth() > 0 && LiquidGlassDock.getDockBoundsInWindow(activity, dockBounds)
+        if (capsuleMode && host.getWidth() > 0 && LiquidGlassDock.getDockBoundsInWindow(activity, dockBounds)
                 && dockBounds.width() > dp(activity, 180)) {
             int[] hostLoc = new int[2];
             host.getLocationInWindow(hostLoc);
-            widthPx = dockBounds.width();
-            int hostCenterX = hostLoc[0] + host.getWidth() / 2;
+            widthPx = Math.min(dockBounds.width(), hostW);
+            int hostCenterX = hostLoc[0] + hostW / 2;
             horizontalOffsetPx = dockBounds.centerX() - hostCenterX;
         } else {
-            int screenW = activity.getResources().getDisplayMetrics().widthPixels;
-            int fallbackMaxW = Math.max(dp(activity, 240), screenW - dp(activity, 28));
-            float dockRatio = Math.max(0.75f, Math.min(1f, Pref.liquidGlassDockMaxWidthPercent() / 100f));
-            widthPx = Math.round(fallbackMaxW * dockRatio);
+            int fallbackMaxW = Math.max(dp(activity, 240), hostW - sideInsetPx * 2);
+            float dockRatio = capsuleMode
+                    ? Math.max(0.75f, Math.min(1f, Pref.liquidGlassDockMaxWidthPercent() / 100f))
+                    : 1f;
+            widthPx = Math.min(hostW - sideInsetPx * 2, Math.round(fallbackMaxW * dockRatio));
         }
 
-        // Unified metaball liquid morph layer anchored directly onto the capsule dock's top edge
-        // so the popup pulls straight out of the capsule with smooth concave fillets (rim = 0).
-        int morphPadH = dp(activity, 24);
+        // Unified metaball liquid morph layer anchored directly onto the dock's top edge
+        // so the popup pulls straight out with smooth concave fillets (rim = 0).
+        int morphPadH = Math.min(dp(activity, 24), Math.max(0, (hostW - widthPx) / 2));
         int morphPadTop = dp(activity, 32);
         LiquidBlobMorphView morphView = new LiquidBlobMorphView(activity, activity, dark, true);
         morphView.setTag(REELS_BLOB_TAG);
@@ -1112,6 +1131,8 @@ public final class RefreshPullGuard {
                 card,
                 contentContainer,
                 morphView,
+                morphW,
+                morphH,
                 widthPx,
                 measuredHeight,
                 gapPx,
@@ -1191,10 +1212,51 @@ public final class RefreshPullGuard {
         return 1f - decay * (cos + (clampedZeta * omega / omegaD) * sin);
     }
 
+    private static void startAnimatorOnFirstDraw(
+            View view,
+            ValueAnimator animator,
+            BooleanSupplier shouldStart
+    ) {
+        if (!view.isAttachedToWindow()) {
+            if (shouldStart.getAsBoolean()) {
+                animator.start();
+            }
+            return;
+        }
+        final boolean[] started = {false};
+        final Runnable trigger = () -> {
+            if (!started[0]) {
+                started[0] = true;
+                if (shouldStart.getAsBoolean()) {
+                    animator.start();
+                }
+            }
+        };
+        try {
+            view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    if (view.getViewTreeObserver().isAlive()) {
+                        view.getViewTreeObserver().removeOnPreDrawListener(this);
+                    }
+                    trigger.run();
+                    return true;
+                }
+            });
+        } catch (Throwable ignored) {
+            trigger.run();
+            return;
+        }
+        // Fallback if window is headless or preDraw doesn't fire quickly
+        view.postDelayed(trigger, 64L);
+    }
+
     private static void animateReelsBlobUnfold(
             View card,
             View contentContainer,
             LiquidBlobMorphView morphView,
+            int expectedMorphW,
+            int expectedMorphH,
             int targetW,
             int targetH,
             int gapPx,
@@ -1214,18 +1276,15 @@ public final class RefreshPullGuard {
         morphView.setVisibility(View.VISIBLE);
         morphView.setAlpha(1f);
 
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(durationMs);
-        animator.setInterpolator(null);
-        animator.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
+        final java.util.function.Consumer<Float> applyFrame = (Float fractionObj) -> {
+            float f = fractionObj;
             float t = f * durationSec;
 
-            // Phase 1 (0..0.32): emerges narrower (~68% of dock width) straight out of the capsule
+            // Phase 1 (0..0.28): emerges narrower (~64% of dock width) straight out of the dock
             // edge with generous concave rounded fillets — exact upside-down match to user's ref!
-            // Phase 2 (0.32..0.50): pulls taller, waist pinches smoothly, neck snaps at 0.50!
-            // Phase 3 (0.50..1.00): detached blob expands to full capsule dock width with soft
-            // jelly overshoot settle, and hands off seamlessly to the rimless frosted card.
+            // Phase 2 (0.28..0.50): pulls taller, waist pinches smoothly, neck snaps at 0.50!
+            // Phase 3 (0.50..1.00): detached blob expands to target width with soft jelly overshoot
+            // settle, and hands off seamlessly to the rimless frosted card.
             float pWidth = springResponse(Math.max(0f, t - 0.04f), 14.5f, 0.58f);
             float pHeight = springResponse(t, 18.0f, 0.56f);
             float pLift = springResponse(Math.max(0f, t - 0.06f), 16.5f, 0.58f);
@@ -1241,17 +1300,14 @@ public final class RefreshPullGuard {
             float meniscusPhase = 0f;
 
             if (f < 0.28f) {
-                // Firmly merged flush onto dock top edge (exact concave ears/shoulders)
                 bottomLift = 0f;
                 waistPinch = 0f;
             } else if (f < snapFraction) {
-                // Pulling away: neck stretches upward & pinches smoothly thinner before snap
                 float pull = (f - 0.28f) / (snapFraction - 0.28f);
                 float eased = pull * pull;
                 bottomLift = gapPx * 0.68f * eased;
                 waistPinch = pull;
             } else {
-                // Detached: spring past final gapPx then settle gently like jelly on a plate
                 detached = true;
                 float snapStartLift = gapPx * 0.68f;
                 bottomLift = snapStartLift + (gapPx - snapStartLift) * pLift;
@@ -1264,12 +1320,12 @@ public final class RefreshPullGuard {
             float pillR = Math.min(blobW, blobH) * 0.5f;
             float blobR = Math.min(pillR, (pillR * 0.68f) + (targetRadiusPx - pillR * 0.68f) * radiusT);
 
-            float morphW = morphView.getWidth();
-            float morphH = morphView.getHeight();
+            float morphW = morphView.getWidth() > 0 ? morphView.getWidth() : expectedMorphW;
+            float morphH = morphView.getHeight() > 0 ? morphView.getHeight() : expectedMorphH;
             if (morphW > 0f && morphH > 0f) {
                 float cx = morphW * 0.5f;
-                float dockLeft = cx - targetW * 0.5f;
-                float dockRight = cx + targetW * 0.5f;
+                float dockLeft = Math.max(0f, cx - targetW * 0.5f);
+                float dockRight = Math.min(morphW, cx + targetW * 0.5f);
                 float dockTopY = morphH;
                 float blobBottomY = dockTopY - bottomLift;
                 float blobTopY = blobBottomY - blobH;
@@ -1292,34 +1348,50 @@ public final class RefreshPullGuard {
                 );
             }
 
+            // Frame-locked content reveal so text never drifts behind the glass unfold
+            float contentP = Math.max(0f, Math.min(1f, (f - 0.28f) / 0.36f));
+            float contentEased = 1f - (1f - contentP) * (1f - contentP);
+            contentContainer.setAlpha(contentEased);
+            contentContainer.setTranslationY(dp(contentContainer.getContext(), 10) * (1f - contentEased));
+            float cs = 0.95f + 0.05f * contentEased;
+            contentContainer.setScaleX(cs);
+            contentContainer.setScaleY(cs);
+
             // Smooth cross-fade into the real rimless card once blob reaches resting geometry
             if (f >= handoffStart) {
                 float handoff = (f - handoffStart) / (1f - handoffStart);
                 card.setAlpha(handoff);
                 morphView.setAlpha(1f - handoff);
+            } else {
+                card.setAlpha(0f);
+                morphView.setAlpha(1f);
             }
 
             if (f >= 0.999f) {
                 card.setAlpha(1f);
+                contentContainer.setAlpha(1f);
+                contentContainer.setTranslationY(0f);
+                contentContainer.setScaleX(1f);
+                contentContainer.setScaleY(1f);
                 morphView.setAlpha(0f);
                 morphView.setVisibility(View.GONE);
                 activeReelsSpringAnimator = null;
             }
-        });
-        activeReelsSpringAnimator = animator;
-        animator.start();
+        };
 
-        // Staggered typography/button reveal so text resolves cleanly inside the unfolding drop
-        contentContainer.animate().cancel();
-        contentContainer.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setStartDelay(170L)
-                .setDuration(240L)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
+        // Pre-populate frame 0 immediately so the metaball bud is visible from the very first draw
+        applyFrame.accept(0.02f);
+
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(durationMs);
+        animator.setInterpolator(null);
+        animator.addUpdateListener(anim -> applyFrame.accept((float) anim.getAnimatedValue()));
+        activeReelsSpringAnimator = animator;
+        startAnimatorOnFirstDraw(
+                morphView,
+                animator,
+                () -> !dismissingReelsOverlay && activeReelsSpringAnimator == animator && morphView.isAttachedToWindow()
+        );
     }
 
     private static void animateReelsBlobAbsorb(
@@ -1355,12 +1427,16 @@ public final class RefreshPullGuard {
             float pillR = Math.min(blobW, blobH) * 0.5f;
             float blobR = Math.min(pillR, targetRadiusPx + (pillR - targetRadiusPx) * f);
 
-            float morphW = morphView.getWidth();
-            float morphH = morphView.getHeight();
+            float morphW = morphView.getWidth() > 0
+                    ? morphView.getWidth()
+                    : (morphView.getLayoutParams() != null ? morphView.getLayoutParams().width : 0f);
+            float morphH = morphView.getHeight() > 0
+                    ? morphView.getHeight()
+                    : (morphView.getLayoutParams() != null ? morphView.getLayoutParams().height : 0f);
             if (morphW > 0f && morphH > 0f) {
                 float cx = morphW * 0.5f;
-                float dockLeft = cx - targetW * 0.5f;
-                float dockRight = cx + targetW * 0.5f;
+                float dockLeft = Math.max(0f, cx - targetW * 0.5f);
+                float dockRight = Math.min(morphW, cx + targetW * 0.5f);
                 float dockTopY = morphH;
                 float blobBottomY = dockTopY - bottomLift;
                 float blobTopY = blobBottomY - blobH;
@@ -1392,6 +1468,9 @@ public final class RefreshPullGuard {
             PendingHomeRefresh pending,
             LiquidBlobMorphView morphView,
             UndoDropletButton button,
+            int expectedMorphW,
+            int expectedMorphH,
+            int padH,
             int sizePx,
             int gapPx,
             float density
@@ -1401,19 +1480,14 @@ public final class RefreshPullGuard {
         final float attachFilletR = 16f * density;
         final float snapFraction = 0.48f;
         final float handoffStart = 0.76f;
-
-        final int padH = dp(button.getContext(), 30);
         final float blobCenterOffsetFromLeft = padH + sizePx * 0.5f;
 
         morphView.setVisibility(View.VISIBLE);
         morphView.setAlpha(1f);
 
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(durationMs);
-        animator.setInterpolator(null);
-        animator.addUpdateListener(anim -> {
+        final java.util.function.Consumer<Float> applyFrame = (Float fractionObj) -> {
             if (pending.dismissing) return;
-            float f = (float) anim.getAnimatedValue();
+            float f = fractionObj;
             float t = f * durationSec;
 
             float pSize = springResponse(t, 18.5f, 0.55f);
@@ -1442,8 +1516,8 @@ public final class RefreshPullGuard {
                 }
             }
 
-            float morphW = morphView.getWidth();
-            float morphH = morphView.getHeight();
+            float morphW = morphView.getWidth() > 0 ? morphView.getWidth() : expectedMorphW;
+            float morphH = morphView.getHeight() > 0 ? morphView.getHeight() : expectedMorphH;
             if (morphW > 0f && morphH > 0f) {
                 float cx = blobCenterOffsetFromLeft;
                 float dockLeft = 0f;
@@ -1471,10 +1545,14 @@ public final class RefreshPullGuard {
             // Fade icon/countdown ring in smoothly while circle settles (zero square artifact!)
             if (f >= 0.42f && f < handoffStart) {
                 button.setAlpha(((f - 0.42f) / (handoffStart - 0.42f)) * 0.90f);
+                morphView.setAlpha(1f);
             } else if (f >= handoffStart) {
                 float handoff = (f - handoffStart) / (1f - handoffStart);
                 button.setAlpha(0.90f + 0.10f * handoff);
                 morphView.setAlpha(1f - handoff);
+            } else {
+                button.setAlpha(0f);
+                morphView.setAlpha(1f);
             }
 
             if (f >= 0.999f) {
@@ -1483,9 +1561,21 @@ public final class RefreshPullGuard {
                 morphView.setVisibility(View.GONE);
                 pending.morphAnimator = null;
             }
-        });
+        };
+
+        // Pre-populate frame 0 immediately so the metaball droplet never skips on busy pull-to-refresh frames
+        applyFrame.accept(0.02f);
+
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(durationMs);
+        animator.setInterpolator(null);
+        animator.addUpdateListener(anim -> applyFrame.accept((float) anim.getAnimatedValue()));
         pending.morphAnimator = animator;
-        animator.start();
+        startAnimatorOnFirstDraw(
+                morphView,
+                animator,
+                () -> !pending.dismissing && pending.morphAnimator == animator && morphView.isAttachedToWindow()
+        );
     }
 
     private static void animateUndoBlobAbsorb(
@@ -1514,8 +1604,12 @@ public final class RefreshPullGuard {
             float bottomLift = gapPx * (1f - f);
             float waistPinch = f < 0.55f ? (1f - f / 0.55f) * 0.85f : 0f;
 
-            float morphW = morphView.getWidth();
-            float morphH = morphView.getHeight();
+            float morphW = morphView.getWidth() > 0
+                    ? morphView.getWidth()
+                    : (morphView.getLayoutParams() != null ? morphView.getLayoutParams().width : 0f);
+            float morphH = morphView.getHeight() > 0
+                    ? morphView.getHeight()
+                    : (morphView.getLayoutParams() != null ? morphView.getLayoutParams().height : 0f);
             if (morphW > 0f && morphH > 0f) {
                 float cx = blobCenterOffsetFromLeft;
                 float dockTopY = morphH;
