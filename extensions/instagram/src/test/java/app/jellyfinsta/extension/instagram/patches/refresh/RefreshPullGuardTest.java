@@ -66,6 +66,7 @@ public class RefreshPullGuardTest {
         SharedPref.setBooleanPref(Settings.HOME_REFRESH_UNDO.key, true);
         SharedPref.setBooleanPref(Settings.REELS_REFRESH_CONFIRM.key, true);
         SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "5");
+        SharedPref.setStringPref(Settings.LIQUID_GLASS_DOCK_RIM.key, "0");
 
         RefreshPullGuard.resetForTest();
         RefreshPullGuard.setResourceIdsForTest(FEED_TAB_ID, CLIPS_TAB_ID, ROOT_CLIPS_LAYOUT_ID);
@@ -132,7 +133,10 @@ public class RefreshPullGuardTest {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) undoBtn.getLayoutParams();
         assertEquals(Gravity.BOTTOM | Gravity.END, lp.gravity);
         assertTrue(lp.bottomMargin > 0);
+        assertEquals(0f, undoBtn.getElevation(), 0.001f);
+        assertTrue(undoBtn.getClipToOutline());
         assertTrue(undoBtn.getBackground() instanceof RefreshPullGuard.LiquidGlassSurfaceDrawable);
+        assertNotNull(homeRoot.getRootView().findViewWithTag("jellyfinsta_home_refresh_undo_blob"));
 
         undoBtn.performClick();
         assertFalse(RefreshPullGuard.hasPendingHomeRefreshForTest());
@@ -230,7 +234,15 @@ public class RefreshPullGuardTest {
         FrameLayout.LayoutParams cardLp = (FrameLayout.LayoutParams) card.getLayoutParams();
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, cardLp.gravity);
         assertTrue(cardLp.bottomMargin > 0);
+        assertEquals(0f, card.getElevation(), 0.001f);
+        assertTrue(card.getClipToOutline());
         assertTrue(card.getBackground() instanceof RefreshPullGuard.LiquidGlassSurfaceDrawable);
+        SharedPref.setStringPref(Settings.LIQUID_GLASS_DOCK_RIM.key, "80");
+        SharedPref.flush();
+        RefreshPullGuard.LiquidGlassSurfaceDrawable cardGlass =
+                (RefreshPullGuard.LiquidGlassSurfaceDrawable) card.getBackground();
+        assertEquals(0f, cardGlass.getEffectiveRimForTest(), 0.0001f);
+        assertNotNull(overlay.findViewWithTag("jellyfinsta_reels_refresh_blob"));
         int screenW = activity.getResources().getDisplayMetrics().widthPixels;
         int fallbackMaxW = Math.max(
                 Math.round(240f * activity.getResources().getDisplayMetrics().density),
@@ -388,6 +400,29 @@ public class RefreshPullGuardTest {
         assertTrue("Expected spring overshoot > 1.05, got " + peak, peak > 1.05f);
         float settled = RefreshPullGuard.springResponseForTest(0.54f, 19f, 0.56f);
         assertTrue("Expected spring to settle near 1.0, got " + settled, Math.abs(settled - 1f) < 0.02f);
+    }
+
+    @Test
+    public void mergedDropPathBuildsCleanContoursAcrossAllPhases() {
+        android.graphics.Path path = new android.graphics.Path();
+
+        // Merged flush onto capsule edge (smooth concave fillets)
+        RefreshPullGuard.buildMergedDropPath(
+                path, 20f, 380f, 200f, 80f, 320f, 90f, 200f, 28f, 22f, 0f, false
+        );
+        assertFalse(path.isEmpty());
+
+        // Stretching pinched neck before snap
+        RefreshPullGuard.buildMergedDropPath(
+                path, 20f, 380f, 200f, 80f, 320f, 70f, 180f, 28f, 22f, 0.7f, false
+        );
+        assertFalse(path.isEmpty());
+
+        // Detached rounded drop
+        RefreshPullGuard.buildMergedDropPath(
+                path, 20f, 380f, 200f, 40f, 360f, 50f, 168f, 28f, 22f, 0f, true
+        );
+        assertFalse(path.isEmpty());
     }
 
     @Test
