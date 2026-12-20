@@ -116,9 +116,9 @@ Open **Jellyfinsta settings** from your Instagram **Profile menu** or by long-pr
 ## 📦 Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.16.0-dev.2](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.16.0-dev.2)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;9 patches total
+> **[v3.16.0-dev.3](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.16.0-dev.3)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;9 patches total
 <details open>
-<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;8 patches</summary>
+<summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;9 patches</summary>
 <br>
 
 **🎯 Supported versions:**
@@ -136,6 +136,7 @@ Open **Jellyfinsta settings** from your Instagram **Profile menu** or by long-pr
 | [Hide ads](#hide-ads) |  |  |
 | [Liquid glass navigation dock](#liquid-glass-navigation-dock) | Replaces Instagram's bottom navigation bar across all tabs with translucent liquid glass and an animated selection droplet |  |
 | [Preview chats](#preview-chats) | Long press a chat in your messages and tap Preview to read its newest messages without opening it or sending Seen, with configurable quick reply, mark as read, timestamps, and menu placement. |  |
+| [Reset refresh pull](#reset-refresh-pull) | Prevents accidental refreshes on Home (off by default, Liquid Glass undo droplet above dock with 3-15s timer) and Reels (Liquid Glass confirm menu above dock) |  |
 
 </details>
 
