@@ -62,7 +62,7 @@ export GITHUB_ACTOR=<user> GITHUB_TOKEN=<token-with-read:packages>
 
 - **CI**:
   - `.github/workflows/build_pull_request.yml`: PRs to `main`/`dev` (+ `workflow_dispatch`) — runs `clean`, `checkStringResources`, unit tests, `buildAndroid`, `generatePatchesList`, uploads `.mpp` + `patches-list.json`.
-  - `.github/workflows/release.yml`: pushes to `main` (+ `workflow_dispatch`) — runs `semantic-release`, GPG-signs `.mpp`, attests provenance, commits metadata back with `[skip ci]`, and backmerges `main` → `dev`.
+  - `.github/workflows/release.yml`: pushes to `main` (+ `workflow_dispatch`) — runs `semantic-release`, imports the GPG key only when the `GPG_PRIVATE_KEY` secret is set (otherwise publishes an unsigned `.mpp`), attests provenance, commits metadata back with `[skip ci]`, and backmerges `main` → `dev`.
 
 ## Maintenance Rule (Required)
 
