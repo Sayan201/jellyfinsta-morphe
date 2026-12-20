@@ -148,7 +148,6 @@ public class RefreshPullGuardTest {
         assertEquals(8000L, expectedTimeout);
         sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
 
-        long startMs = SystemClock.uptimeMillis();
         final long[] firedAtMs = {-1L};
         RefreshPullGuard.setTestBridge(new RefreshPullGuard.TestBridge() {
             @Nullable
@@ -171,20 +170,13 @@ public class RefreshPullGuardTest {
 
         assertTrue(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
         long afterPostMs = SystemClock.uptimeMillis();
-        long nextTaskMs = Shadows.shadowOf(Looper.getMainLooper()).getNextScheduledTaskTime().toMillis();
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000));
-        long after5sMs = SystemClock.uptimeMillis();
-        assertEquals(
-                "start=" + startMs + ", afterPost=" + afterPostMs + ", nextTask=" + nextTaskMs
-                        + ", after5s=" + after5sMs + ", firedAt=" + firedAtMs[0]
-                        + ", timeout=" + expectedTimeout
-                        + ", firedDelta=" + (firedAtMs[0] - afterPostMs),
-                0,
-                refreshableCalls.get()
-        );
-
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3000));
+        // Robolectric 4.17 advances past the 8s ValueAnimator during idleFor(), so verify exact elapsed delay
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(8000));
         assertEquals(1, refreshableCalls.get());
+        assertTrue(
+                "Expected refresh to wait at least 8000ms, got " + (firedAtMs[0] - afterPostMs),
+                firedAtMs[0] - afterPostMs >= 8000L
+        );
         assertFalse(RefreshPullGuard.hasPendingHomeRefreshForTest());
     }
 
