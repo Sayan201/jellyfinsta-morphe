@@ -383,13 +383,7 @@ public final class LiquidGlassDock {
         if (activity != null && isDockHiddenFor(activity)) {
             return false;
         }
-        View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
-        if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
-            int tabBarId = resolveTabBarId();
-            if (tabBarId != 0) {
-                tabBar = activity.findViewById(tabBarId);
-            }
-        }
+        View tabBar = resolveActiveTabBar(activity);
         if (tabBar == null || tabBar.getVisibility() != View.VISIBLE
                 || tabBar.getAlpha() <= 0.05f
                 || tabBar.getWidth() <= 0 || tabBar.getHeight() <= 0) {
@@ -408,13 +402,7 @@ public final class LiquidGlassDock {
     }
 
     public static boolean getDockBoundsInWindow(@Nullable Activity activity, @NonNull Rect outBounds) {
-        View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
-        if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
-            int tabBarId = resolveTabBarId();
-            if (tabBarId != 0) {
-                tabBar = activity.findViewById(tabBarId);
-            }
-        }
+        View tabBar = resolveActiveTabBar(activity);
         if (tabBar == null || tabBar.getVisibility() != View.VISIBLE
                 || tabBar.getWidth() <= 0 || tabBar.getHeight() <= 0) {
             return false;
@@ -429,6 +417,21 @@ public final class LiquidGlassDock {
         }
         outBounds.set(loc[0], loc[1], loc[0] + tabBar.getWidth(), loc[1] + tabBar.getHeight());
         return true;
+    }
+
+    @Nullable
+    private static View resolveActiveTabBar(@Nullable Activity activity) {
+        View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
+        if (tabBar != null && activity != null && unwrapActivity(tabBar.getContext()) != activity) {
+            tabBar = null;
+        }
+        if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
+            int tabBarId = resolveTabBarId();
+            if (tabBarId != 0) {
+                tabBar = activity.findViewById(tabBarId);
+            }
+        }
+        return tabBar;
     }
 
     public static int getDockTopFromBottomPx(@Nullable Activity activity) {

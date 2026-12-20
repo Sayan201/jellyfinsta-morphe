@@ -112,7 +112,7 @@ public class ForceVideoSeekbarTest {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         FrameLayout root = new FrameLayout(activity);
         FrameLayout tabBar = new FrameLayout(activity);
-        tabBar.setLayoutParams(new FrameLayout.LayoutParams(400, 120));
+        tabBar.setLayoutParams(new FrameLayout.LayoutParams(400, 120, android.view.Gravity.BOTTOM));
         tabBar.setBackground(new InsetDrawable(new ColorDrawable(0xFF191C1F), 16, 12, 16, 24));
         root.addView(tabBar);
         SeekBar bar = new SeekBar(activity);
@@ -125,32 +125,38 @@ public class ForceVideoSeekbarTest {
                 View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY)
         );
         root.layout(0, 0, 400, 200);
-        tabBar.layout(0, 80, 400, 200);
-        // Dock surface in window/screen: top = 80 + 12 = 92, bottom = 200 - 24 = 176, guard = 4px (density=1)
+        tabBar.draw(new Canvas());
+        android.graphics.Rect dockBounds = new android.graphics.Rect();
+        assertTrue(LiquidGlassDock.getDockBoundsOnScreen(activity, dockBounds));
+        float midX = dockBounds.centerX();
+        float insideY = dockBounds.centerY();
+        float guardY = dockBounds.top + 2f;
         long now = SystemClock.uptimeMillis();
 
-        // ACTION_DOWN inside capsule body (y = 130 >= 92 + 4) must be ignored by seekbar
-        MotionEvent dockDown = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 200f, 130f, 0);
-        assertTrue(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, dockDown));
+        // ACTION_DOWN inside capsule body must be ignored by seekbar
+        MotionEvent dockDown = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, midX, insideY, 0);
+        assertTrue("Expected dock touch ignored for y=" + insideY + " bounds=" + dockBounds,
+                ForceVideoSeekbar.shouldIgnoreDockTouch(bar, dockDown));
         dockDown.recycle();
 
-        // ACTION_DOWN in top 4px guard border or above capsule (y = 94 < 96) stays seekable
-        MotionEvent guardDown = MotionEvent.obtain(now, now + 5L, MotionEvent.ACTION_DOWN, 200f, 94f, 0);
-        assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, guardDown));
+        // ACTION_DOWN in top guard border or above capsule stays seekable
+        MotionEvent guardDown = MotionEvent.obtain(now, now + 5L, MotionEvent.ACTION_DOWN, midX, guardY, 0);
+        assertFalse("Expected guard touch allowed for y=" + guardY + " bounds=" + dockBounds,
+                ForceVideoSeekbar.shouldIgnoreDockTouch(bar, guardDown));
         guardDown.recycle();
 
         // ACTION_MOVE / ACTION_UP inside dock must NOT cancel an active seek started above
-        MotionEvent moveInside = MotionEvent.obtain(now, now + 10L, MotionEvent.ACTION_MOVE, 240f, 130f, 0);
+        MotionEvent moveInside = MotionEvent.obtain(now, now + 10L, MotionEvent.ACTION_MOVE, midX + 20f, insideY, 0);
         assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, moveInside));
         moveInside.recycle();
 
-        MotionEvent upInside = MotionEvent.obtain(now, now + 15L, MotionEvent.ACTION_UP, 240f, 130f, 0);
+        MotionEvent upInside = MotionEvent.obtain(now, now + 15L, MotionEvent.ACTION_UP, midX + 20f, insideY, 0);
         assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, upInside));
         upInside.recycle();
 
         // Hidden dock (e.g. pushed Reels) allows seekbar touches everywhere
         tabBar.setVisibility(View.GONE);
-        MotionEvent hiddenDown = MotionEvent.obtain(now, now + 20L, MotionEvent.ACTION_DOWN, 200f, 130f, 0);
+        MotionEvent hiddenDown = MotionEvent.obtain(now, now + 20L, MotionEvent.ACTION_DOWN, midX, insideY, 0);
         assertFalse(ForceVideoSeekbar.shouldIgnoreDockTouch(bar, hiddenDown));
         hiddenDown.recycle();
     }
