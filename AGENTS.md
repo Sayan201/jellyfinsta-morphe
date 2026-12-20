@@ -2,7 +2,7 @@
 
 Morphe bytecode patches + injected Android extension for Instagram (`com.instagram.android`), featuring the Liquid Glass navigation dock, refresh pull guard, chat preview, forced video seekbar, ad hiding, and clone/signature utilities.
 
-- **Repo**: `Sayan201/jellyfinsta-morphe` · **Default branch**: `main` · **Active dev branch**: `dev` (primary release channel; semantic-release prereleases, currently `3.16.0-dev.5` in `gradle.properties`; `main` backmerges to `dev`)
+- **Repo**: `Sayan201/jellyfinsta-morphe` · **Default branch**: `main` (stable, currently `3.16.0` in `gradle.properties`) · **Active dev branch**: `dev` (primary prerelease channel; `main` backmerges to `dev`)
 - **Group / extension namespace**: `app.jellyfinsta` / `app.jellyfinsta.extension.instagram` · **License**: GPLv3 + §7(b) (`NOTICE`)
 - **Target app**: Instagram `458.0.0.58.163` (`arm64-v8a` versionCode `386421780`, `minSdk 28`, `APKM`) — `patches/src/main/kotlin/app/jellyfinsta/patches/instagram/utils/Constants.kt`
 - **Stack**: Gradle + Morphe plugin `app.morphe.patches:1.3.4` · `morphe-patcher:2.8.2` · `morphe-patches-library:2.3.3` · `smali:a68ae1212f` · JDK 17 · Extension `minSdk 26` · Robolectric `4.17` + JUnit `4.13.2` (`gradle/libs.versions.toml`)
