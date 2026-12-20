@@ -143,11 +143,13 @@ public class RefreshPullGuardTest {
     @Test
     public void homePullRespectsCustomTimerSlider() {
         SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "8");
+        SharedPref.flush();
+        assertEquals(8000L, RefreshPullGuard.getUndoTimeoutMs());
         sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
 
         assertTrue(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000));
-        assertEquals(0, refreshableCalls.get());
+        assertEquals("Should still be waiting at 5000ms (timeout=" + RefreshPullGuard.getUndoTimeoutMs() + ")", 0, refreshableCalls.get());
 
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3000));
         assertEquals(1, refreshableCalls.get());

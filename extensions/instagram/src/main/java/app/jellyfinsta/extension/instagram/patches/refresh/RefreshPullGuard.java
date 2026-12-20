@@ -86,7 +86,21 @@ public final class RefreshPullGuard {
     private static final String UNDO_BUTTON_TAG = "jellyfinsta_home_refresh_undo_button";
     private static final String REELS_OVERLAY_TAG = "jellyfinsta_reels_refresh_overlay";
 
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    @Nullable
+    private static volatile Handler cachedMainHandler;
+    @Nullable
+    private static volatile Looper cachedMainLooper;
+
+    private static Handler mainHandler() {
+        Looper looper = Looper.getMainLooper();
+        Handler h = cachedMainHandler;
+        if (h == null || cachedMainLooper != looper) {
+            h = new Handler(looper);
+            cachedMainHandler = h;
+            cachedMainLooper = looper;
+        }
+        return h;
+    }
 
     private static int cachedFeedTabId = -1;
     private static int cachedClipsTabId = -1;
@@ -450,14 +464,14 @@ public final class RefreshPullGuard {
                 preDrawListener,
                 dropTravelPx
         );
-        MAIN_HANDLER.postDelayed(fireRunnable, timeoutMs);
+        mainHandler().postDelayed(fireRunnable, timeoutMs);
     }
 
     public static void cancelPendingHomeRefresh(boolean showToast) {
         PendingHomeRefresh current = pendingHomeRefresh;
         if (current == null) return;
         pendingHomeRefresh = null;
-        MAIN_HANDLER.removeCallbacks(current.fireRunnable);
+        mainHandler().removeCallbacks(current.fireRunnable);
         dismissUndoUi(current, true);
         if (showToast) {
             try {
