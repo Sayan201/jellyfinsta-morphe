@@ -166,6 +166,7 @@ public class RefreshPullGuardTest {
         assertEquals(0, refreshableCalls.get());
 
         dialog.dismiss();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertNull(RefreshPullGuard.getActiveReelsDialogForTest());
         assertEquals(0, refreshableCalls.get());
     }
