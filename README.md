@@ -116,7 +116,7 @@ Open **Jellyfinsta settings** from your Instagram **Profile menu** or by long-pr
 ## 📦 Patch Details
 
 <!-- PATCHES_START EXPANDED -->
-> **[v3.15.2](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.2)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;8 patches total
+> **[v3.15.3-dev.1](https://github.com/Sayan201/jellyfinsta-morphe/releases/tag/v3.15.3-dev.1)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;8 patches total
 <details open>
 <summary>📦 Instagram&nbsp;&nbsp;•&nbsp;&nbsp;8 patches</summary>
 <br>
