@@ -25,6 +25,20 @@
     <string name="jellyfinsta_seekbar_glow_dot">Seekbar playhead glow dot</string>
     <string name="jellyfinsta_seekbar_glow_dot_desc">Draw a subtle glowing white dot at the current playback position along video and Reels seekbars</string>
 
+    <!-- Feed & Refresh -->
+    <string name="jellyfinsta_category_refresh">Feed &amp; Refresh</string>
+    <string name="jellyfinsta_refresh_pull_guard">Reset refresh pull</string>
+    <string name="jellyfinsta_refresh_pull_guard_desc">Prevent accidental refreshes on Home with a 5s undo button and on Reels with a Liquid Glass confirmation popup</string>
+    <string name="jellyfinsta_home_refresh_undo">Home undo button (5s)</string>
+    <string name="jellyfinsta_home_refresh_undo_desc">Show a temporary undo button in the top bar for 5 seconds on Home pull-to-refresh; refreshes automatically if not tapped</string>
+    <string name="jellyfinsta_reels_refresh_confirm">Reels Liquid Glass confirm popup</string>
+    <string name="jellyfinsta_reels_refresh_confirm_desc">Ask for confirmation in a Liquid Glass popup when pulling to refresh or tapping the Reels tab again</string>
+    <string name="jellyfinsta_refresh_cancelled">Refresh cancelled</string>
+    <string name="jellyfinsta_refresh_undo_desc">Undo pending refresh</string>
+    <string name="jellyfinsta_reels_refresh_title">Refresh Reels?</string>
+    <string name="jellyfinsta_reels_refresh_message">Reload your Reels feed and lose your current position?</string>
+    <string name="jellyfinsta_reels_refresh_action">Refresh</string>
+
     <!-- Messages & Preview Chats -->
     <string name="jellyfinsta_category_messages">Messages</string>
     <string name="jellyfinsta_preview_chats">Preview chats</string>

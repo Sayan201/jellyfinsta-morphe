@@ -225,6 +225,27 @@ public final class ScreenBuilder {
             }
         }
 
+        if (SettingsStatus.refreshPullGuard) {
+            PreferenceCategory refreshCat = addCategory(str("jellyfinsta_category_refresh"));
+            addPreference(refreshCat, helper.switchPreference(
+                    str("jellyfinsta_refresh_pull_guard"),
+                    str("jellyfinsta_refresh_pull_guard_desc"),
+                    Settings.REFRESH_PULL_GUARD
+            ));
+            Preference homeUndoToggle = helper.switchPreference(
+                    str("jellyfinsta_home_refresh_undo"),
+                    str("jellyfinsta_home_refresh_undo_desc"),
+                    Settings.HOME_REFRESH_UNDO
+            );
+            addPreference(refreshCat, helper.availableWhen(homeUndoToggle, Pref::refreshPullGuard));
+            Preference reelsConfirmToggle = helper.switchPreference(
+                    str("jellyfinsta_reels_refresh_confirm"),
+                    str("jellyfinsta_reels_refresh_confirm_desc"),
+                    Settings.REELS_REFRESH_CONFIRM
+            );
+            addPreference(refreshCat, helper.availableWhen(reelsConfirmToggle, Pref::refreshPullGuard));
+        }
+
         if (SettingsStatus.previewChats) {
             PreferenceCategory messagesCat = addCategory(str("jellyfinsta_category_messages"));
 

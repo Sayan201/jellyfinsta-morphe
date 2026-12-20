@@ -94,4 +94,16 @@ public final class Pref {
     public static boolean seekbarGlowDot() {
         return SharedPref.getBooleanPref(Settings.SEEKBAR_GLOW_DOT);
     }
+
+    public static boolean refreshPullGuard() {
+        return SharedPref.getBooleanPref(Settings.REFRESH_PULL_GUARD);
+    }
+
+    public static boolean homeRefreshUndo() {
+        return SharedPref.getBooleanPref(Settings.HOME_REFRESH_UNDO);
+    }
+
+    public static boolean reelsRefreshConfirm() {
+        return SharedPref.getBooleanPref(Settings.REELS_REFRESH_CONFIRM);
+    }
 }
