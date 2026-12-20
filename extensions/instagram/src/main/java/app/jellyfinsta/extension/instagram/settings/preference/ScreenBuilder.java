@@ -270,8 +270,8 @@ public final class ScreenBuilder {
                 Settings.REFRESH_UNDO_TIMEOUT,
                 str("jellyfinsta_refresh_undo_timer"),
                 str("jellyfinsta_refresh_undo_timer_desc"),
-                3,
-                15,
+                1,
+                10,
                 "s",
                 null
         );

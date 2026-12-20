@@ -106,16 +106,16 @@ public class RefreshPullGuardTest {
     }
 
     @Test
-    public void defaultsEnableReelsOnlyAndDisableHomeAndSetTimerToFiveSeconds() {
+    public void defaultsEnableReelsOnlyAndDisableHomeAndSetTimerToThreeSeconds() {
         assertTrue(Settings.REFRESH_PULL_GUARD.defaultValue);
         assertFalse(Settings.HOME_REFRESH_UNDO.defaultValue);
         assertTrue(Settings.REELS_REFRESH_CONFIRM.defaultValue);
-        assertEquals("5", Settings.REFRESH_UNDO_TIMEOUT.defaultValue);
+        assertEquals("3", Settings.REFRESH_UNDO_TIMEOUT.defaultValue);
 
-        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "1");
-        assertEquals(3, Pref.refreshUndoTimeoutSeconds());
+        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "0");
+        assertEquals(1, Pref.refreshUndoTimeoutSeconds());
         SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "99");
-        assertEquals(15, Pref.refreshUndoTimeoutSeconds());
+        assertEquals(10, Pref.refreshUndoTimeoutSeconds());
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, false);
         assertTrue(Pref.liquidGlassDockReelsLift());
     }

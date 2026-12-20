@@ -108,6 +108,6 @@ public final class Pref {
     }
 
     public static int refreshUndoTimeoutSeconds() {
-        return parseClampedInt(SharedPref.getStringPref(Settings.REFRESH_UNDO_TIMEOUT), 5, 3, 15);
+        return parseClampedInt(SharedPref.getStringPref(Settings.REFRESH_UNDO_TIMEOUT), 3, 1, 10);
     }
 }

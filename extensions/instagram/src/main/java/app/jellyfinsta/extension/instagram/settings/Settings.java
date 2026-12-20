@@ -58,5 +58,5 @@ public final class Settings {
     public static final BooleanSetting REELS_REFRESH_CONFIRM =
             new BooleanSetting("reels_refresh_confirm", true, NOT_REQUIRED);
     public static final StringSetting REFRESH_UNDO_TIMEOUT =
-            new StringSetting("refresh_undo_timeout", "5", NOT_REQUIRED);
+            new StringSetting("refresh_undo_timeout", "3", NOT_REQUIRED);
 }

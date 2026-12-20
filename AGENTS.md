@@ -17,7 +17,7 @@ Morphe bytecode patches + injected Android extension for Instagram (`com.instagr
 | `…/distractionFree/` | `HideInstantsPatch.kt`, `HideThreadsProfileButtonPatch.kt` |
 | `…/misc/navigation/LiquidGlassNavigationDockPatch.kt` | Liquid glass bottom nav dock |
 | `…/misc/reels/ForceVideoSeekbarPatch.kt` | Interactive seekbar on all Reels/videos |
-| `…/misc/refresh/RefreshPullGuardPatch.kt` | Home undo refresh timer (3–15s, default 5s) + Reels swipe-refresh confirm popup |
+| `…/misc/refresh/RefreshPullGuardPatch.kt` | Home undo refresh timer (1–10s, default 3s) + Reels swipe-refresh confirm popup |
 | `…/misc/settings/` | `SettingsPatch.kt`, `SettingsResourcePatch.kt`, `Fingerprint.kt` |
 | `…/misc/clone/ClonePatch.kt`, `…/misc/signatures/BypassSignatureCheckPatch.kt`, `…/misc/originalsigners/OriginalSignersPatch.kt`, `…/misc/notification/FixNotificationRegistrationCrashPatch.kt`, `…/misc/mobileconfig/OverrideMobileConfigBooleanFlagPatch.kt`, `…/misc/userProfile/UserProfileButtonPatch.kt` | Supporting misc patches |
 | `…/misc/extension/` | `SharedExtensionPatch.kt`, `hooks/ApplicationInitHook.kt` |
