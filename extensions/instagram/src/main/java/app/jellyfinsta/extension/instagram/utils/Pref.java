@@ -22,7 +22,7 @@ public final class Pref {
     }
 
     public static boolean liquidGlassDockReelsLift() {
-        return SharedPref.getBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT);
+        return true;
     }
 
     public static int parseClampedInt(String raw, int fallback, int min, int max) {
@@ -105,5 +105,9 @@ public final class Pref {
 
     public static boolean reelsRefreshConfirm() {
         return SharedPref.getBooleanPref(Settings.REELS_REFRESH_CONFIRM);
+    }
+
+    public static int refreshUndoTimeoutSeconds() {
+        return parseClampedInt(SharedPref.getStringPref(Settings.REFRESH_UNDO_TIMEOUT), 5, 3, 15);
     }
 }

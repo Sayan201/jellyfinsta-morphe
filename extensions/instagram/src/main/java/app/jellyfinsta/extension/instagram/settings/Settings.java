@@ -54,7 +54,9 @@ public final class Settings {
     public static final BooleanSetting REFRESH_PULL_GUARD =
             new BooleanSetting("refresh_pull_guard", true, NOT_REQUIRED);
     public static final BooleanSetting HOME_REFRESH_UNDO =
-            new BooleanSetting("home_refresh_undo", true, NOT_REQUIRED);
+            new BooleanSetting("home_refresh_undo", false, NOT_REQUIRED);
     public static final BooleanSetting REELS_REFRESH_CONFIRM =
             new BooleanSetting("reels_refresh_confirm", true, NOT_REQUIRED);
+    public static final StringSetting REFRESH_UNDO_TIMEOUT =
+            new StringSetting("refresh_undo_timeout", "5", NOT_REQUIRED);
 }

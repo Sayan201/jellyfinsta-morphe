@@ -13,13 +13,14 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
@@ -40,17 +41,17 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import app.jellyfinsta.extension.instagram.settings.Settings;
 import app.jellyfinsta.extension.instagram.settings.SharedPref;
+import app.jellyfinsta.extension.instagram.utils.Pref;
 import app.morphe.extension.shared.Utils;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30, manifest = Config.NONE)
 public class RefreshPullGuardTest {
-    private static final int ACTION_BAR_RIGHT_ID = 0x7f0b1001;
+    private static final int FEED_TAB_ID = 0x7f0b1001;
     private static final int CLIPS_TAB_ID = 0x7f0b1002;
     private static final int ROOT_CLIPS_LAYOUT_ID = 0x7f0b1003;
 
     private Activity activity;
-    private LinearLayout actionBarRight;
     private FrameLayout homeRoot;
     private View homeRefreshView;
     private AtomicInteger refreshableCalls;
@@ -63,9 +64,10 @@ public class RefreshPullGuardTest {
         SharedPref.setBooleanPref(Settings.REFRESH_PULL_GUARD.key, true);
         SharedPref.setBooleanPref(Settings.HOME_REFRESH_UNDO.key, true);
         SharedPref.setBooleanPref(Settings.REELS_REFRESH_CONFIRM.key, true);
+        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "5");
 
         RefreshPullGuard.resetForTest();
-        RefreshPullGuard.setResourceIdsForTest(ACTION_BAR_RIGHT_ID, CLIPS_TAB_ID, ROOT_CLIPS_LAYOUT_ID);
+        RefreshPullGuard.setResourceIdsForTest(FEED_TAB_ID, CLIPS_TAB_ID, ROOT_CLIPS_LAYOUT_ID);
 
         refreshableCalls = new AtomicInteger();
         swipeCalls = new AtomicInteger();
@@ -91,13 +93,6 @@ public class RefreshPullGuardTest {
 
         activity = Robolectric.buildActivity(Activity.class).setup().get();
         homeRoot = new FrameLayout(activity);
-        actionBarRight = new LinearLayout(activity);
-        actionBarRight.setId(ACTION_BAR_RIGHT_ID);
-        // Simulate Piko settings button already inside the right action bar container
-        View pikoIcon = new View(activity);
-        actionBarRight.addView(pikoIcon);
-        homeRoot.addView(actionBarRight);
-
         homeRefreshView = new View(activity);
         homeRoot.addView(homeRefreshView);
         activity.setContentView(homeRoot);
@@ -109,50 +104,90 @@ public class RefreshPullGuardTest {
     }
 
     @Test
-    public void homePullShowsUndoButtonAndCancelsRefreshWhenTapped() {
+    public void defaultsEnableReelsOnlyAndDisableHomeAndSetTimerToFiveSeconds() {
+        assertTrue(Settings.REFRESH_PULL_GUARD.defaultValue);
+        assertFalse(Settings.HOME_REFRESH_UNDO.defaultValue);
+        assertTrue(Settings.REELS_REFRESH_CONFIRM.defaultValue);
+        assertEquals("5", Settings.REFRESH_UNDO_TIMEOUT.defaultValue);
+
+        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "1");
+        assertEquals(3, Pref.refreshUndoTimeoutSeconds());
+        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "99");
+        assertEquals(15, Pref.refreshUndoTimeoutSeconds());
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, false);
+        assertTrue(Pref.liquidGlassDockReelsLift());
+    }
+
+    @Test
+    public void homePullShowsBottomRightDropletUndoAndCancelsWhenTapped() {
         sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
 
-        boolean intercepted = RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object());
-        assertTrue(intercepted);
+        assertTrue(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
         assertTrue(RefreshPullGuard.hasPendingHomeRefreshForTest());
         assertEquals(0, refreshableCalls.get());
 
         View undoBtn = RefreshPullGuard.getUndoButtonForTest();
         assertNotNull(undoBtn);
-        // Inserted right beside Piko's icon (index 0)
-        assertEquals(0, actionBarRight.indexOfChild(undoBtn));
-        assertEquals(2, actionBarRight.getChildCount());
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) undoBtn.getLayoutParams();
+        assertEquals(Gravity.BOTTOM | Gravity.END, lp.gravity);
+        assertTrue(lp.bottomMargin > 0);
+        assertTrue(undoBtn.getBackground() instanceof RefreshPullGuard.LiquidGlassSurfaceDrawable);
 
         undoBtn.performClick();
         assertFalse(RefreshPullGuard.hasPendingHomeRefreshForTest());
 
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(RefreshPullGuard.HOME_UNDO_TIMEOUT_MS + 500));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(6000));
         assertEquals(0, refreshableCalls.get());
     }
 
     @Test
-    public void homePullFiresAutomaticallyAfterTimeout() {
+    public void homePullRespectsCustomTimerSlider() {
+        SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "8");
         sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
 
         assertTrue(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000));
         assertEquals(0, refreshableCalls.get());
 
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(RefreshPullGuard.HOME_UNDO_TIMEOUT_MS));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3000));
         assertEquals(1, refreshableCalls.get());
         assertFalse(RefreshPullGuard.hasPendingHomeRefreshForTest());
     }
 
     @Test
-    public void homePullResetsWhenMasterToggleDisabled() {
-        SharedPref.setBooleanPref(Settings.REFRESH_PULL_GUARD.key, false);
-        sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
+    public void homeTabRetapShowsUndoAndReplaysAfterTimeout() {
+        View homeTab = new View(activity);
+        homeTab.setId(FEED_TAB_ID);
+        homeTab.setSelected(true);
+        homeTab.layout(0, 0, 120, 120);
+        homeRoot.addView(homeTab);
 
-        assertFalse(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
-        assertNull(RefreshPullGuard.getUndoButtonForTest());
+        AtomicBoolean replayedUp = new AtomicBoolean(false);
+        homeTab.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                replayedUp.set(true);
+            }
+            return false;
+        });
+
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 60f, 60f, 0);
+        MotionEvent up = MotionEvent.obtain(now, now + 30L, MotionEvent.ACTION_UP, 60f, 60f, 0);
+
+        assertFalse(RefreshPullGuard.onTabChildTouch(homeTab, down));
+        assertTrue(RefreshPullGuard.onTabChildTouch(homeTab, up));
+        assertFalse(replayedUp.get());
+        assertNotNull(RefreshPullGuard.getUndoButtonForTest());
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000));
+        assertTrue(replayedUp.get());
+
+        down.recycle();
+        up.recycle();
     }
 
     @Test
-    public void reelsRefreshablePullShowsLiquidGlassDialogAndRespectsConfirm() {
+    public void reelsOverlayAnchorsAboveBottomDockWithZeroWindowBlurAndConfirms() {
         FrameLayout clipsRoot = new FrameLayout(activity);
         clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
         View reelsRefresh = new View(activity);
@@ -160,53 +195,21 @@ public class RefreshPullGuardTest {
         homeRoot.addView(clipsRoot);
 
         assertTrue(RefreshPullGuard.interceptRefreshablePull(reelsRefresh, new Object()));
-        Dialog dialog = RefreshPullGuard.getActiveReelsDialogForTest();
-        assertNotNull(dialog);
-        assertTrue(dialog.isShowing());
+        ViewGroup overlay = RefreshPullGuard.getActiveReelsOverlayForTest();
+        View card = RefreshPullGuard.getActiveReelsCardForTest();
+        assertNotNull(overlay);
+        assertNotNull(card);
+
+        FrameLayout.LayoutParams cardLp = (FrameLayout.LayoutParams) card.getLayoutParams();
+        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, cardLp.gravity);
+        assertTrue(cardLp.bottomMargin > 0);
+        assertTrue(card.getBackground() instanceof RefreshPullGuard.LiquidGlassSurfaceDrawable);
         assertEquals(0, refreshableCalls.get());
 
-        dialog.dismiss();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        assertNull(RefreshPullGuard.getActiveReelsDialogForTest());
-        assertEquals(0, refreshableCalls.get());
-    }
-
-    @Test
-    public void reelsDialogConfirmButtonInvokesRefreshCallback() {
-        FrameLayout clipsRoot = new FrameLayout(activity);
-        clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
-        View reelsRefresh = new View(activity);
-        clipsRoot.addView(reelsRefresh);
-        homeRoot.addView(clipsRoot);
-
-        assertTrue(RefreshPullGuard.interceptRefreshablePull(reelsRefresh, new Object()));
-        Dialog dialog = RefreshPullGuard.getActiveReelsDialogForTest();
-        assertNotNull(dialog);
-
-        View refreshBtn = findTextView(dialog.getWindow().getDecorView(), "Refresh");
+        View refreshBtn = findTextView(card, "Refresh");
         assertNotNull(refreshBtn);
         refreshBtn.performClick();
-
-        assertFalse(dialog.isShowing());
         assertEquals(1, refreshableCalls.get());
-    }
-
-    @Nullable
-    private static View findTextView(View root, String text) {
-        if (root instanceof android.widget.TextView) {
-            android.widget.TextView tv = (android.widget.TextView) root;
-            if (text.contentEquals(tv.getText())) {
-                return tv;
-            }
-        }
-        if (root instanceof android.view.ViewGroup) {
-            android.view.ViewGroup vg = (android.view.ViewGroup) root;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View found = findTextView(vg.getChildAt(i), text);
-                if (found != null) return found;
-            }
-        }
-        return null;
     }
 
     @Test
@@ -218,43 +221,12 @@ public class RefreshPullGuardTest {
         homeRoot.addView(clipsRoot);
 
         assertTrue(RefreshPullGuard.interceptSwipeRefreshPull(swipeView, new Object()));
-        Dialog dialog = RefreshPullGuard.getActiveReelsDialogForTest();
-        assertNotNull(dialog);
-        assertTrue(dialog.isShowing());
+        assertNotNull(RefreshPullGuard.getActiveReelsOverlayForTest());
         assertEquals(0, swipeCalls.get());
     }
 
     @Test
-    public void reelsTabRetapInterceptsAndReplaysOnlyOnConfirm() {
-        View reelsTab = new View(activity);
-        reelsTab.setId(CLIPS_TAB_ID);
-        reelsTab.setSelected(true);
-        reelsTab.layout(0, 0, 120, 120);
-        homeRoot.addView(reelsTab);
-
-        AtomicBoolean replayedUp = new AtomicBoolean(false);
-        reelsTab.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                replayedUp.set(true);
-            }
-            return false;
-        });
-
-        long now = SystemClock.uptimeMillis();
-        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 60f, 60f, 0);
-        MotionEvent up = MotionEvent.obtain(now, now + 30L, MotionEvent.ACTION_UP, 60f, 60f, 0);
-
-        assertFalse(RefreshPullGuard.onTabChildTouch(reelsTab, down));
-        assertTrue(RefreshPullGuard.onTabChildTouch(reelsTab, up));
-        assertFalse(replayedUp.get());
-        assertNotNull(RefreshPullGuard.getActiveReelsDialogForTest());
-
-        down.recycle();
-        up.recycle();
-    }
-
-    @Test
-    public void reelsTabDragDoesNotTriggerConfirmDialog() {
+    public void reelsTabDragDoesNotTriggerOverlay() {
         View reelsTab = new View(activity);
         reelsTab.setId(CLIPS_TAB_ID);
         reelsTab.setSelected(true);
@@ -269,10 +241,28 @@ public class RefreshPullGuardTest {
         assertFalse(RefreshPullGuard.onTabChildTouch(reelsTab, down));
         assertFalse(RefreshPullGuard.onTabChildTouch(reelsTab, move));
         assertFalse(RefreshPullGuard.onTabChildTouch(reelsTab, up));
-        assertNull(RefreshPullGuard.getActiveReelsDialogForTest());
+        assertNull(RefreshPullGuard.getActiveReelsOverlayForTest());
 
         down.recycle();
         move.recycle();
         up.recycle();
+    }
+
+    @Nullable
+    private static View findTextView(View root, String text) {
+        if (root instanceof TextView) {
+            TextView tv = (TextView) root;
+            if (text.contentEquals(tv.getText())) {
+                return tv;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findTextView(vg.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 }

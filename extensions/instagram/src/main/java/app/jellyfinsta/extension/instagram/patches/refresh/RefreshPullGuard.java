@@ -8,22 +8,28 @@ package app.jellyfinsta.extension.instagram.patches.refresh;
 
 import static app.jellyfinsta.extension.instagram.utils.IgStr.str;
 
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -33,13 +39,14 @@ import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.view.Window;
-import android.view.WindowManager;
+import android.view.ViewTreeObserver;
+import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
@@ -53,6 +60,7 @@ import androidx.annotation.RequiresApi;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 
+import app.jellyfinsta.extension.instagram.patches.navigation.LiquidGlassDock;
 import app.jellyfinsta.extension.instagram.utils.Pref;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
@@ -60,42 +68,47 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 
 /**
- * Guards accidental pull-to-refresh gestures on Home and Reels, and accidental Reels tab re-taps:
- * - Home: holds the refresh for 5 seconds while displaying a countdown Undo button in the top-right
- *   action bar (right beside Piko's settings icon when present). Tapping Undo cancels the refresh;
- *   otherwise the refresh fires automatically when the countdown ends.
- * - Reels: cancels the immediate refresh and displays a Liquid Glass confirmation dialog.
+ * Guards accidental pull-to-refresh gestures and tab re-taps on Home and Reels:
+ * - Home (off by default): pops a Liquid Glass countdown Undo droplet directly above the
+ *   bottom-right of the dock (matching the dock's exact AGSL refraction shader, frost, and rim).
+ *   Tapping cancels; otherwise the refresh or Home tab re-tap runs when the user's timer expires.
+ * - Reels (on by default): pops a Liquid Glass confirmation flyout menu directly above the
+ *   bottom dock with a liquid droplet emergence animation and ZERO blur outside the popup/dock.
  */
 @SuppressWarnings("unused")
 public final class RefreshPullGuard {
-    static final long HOME_UNDO_TIMEOUT_MS = 5000L;
     static final String HOME_SOURCE_ID = "main_feed_fragment_pull_to_refresh";
 
-    private static final String ACTION_BAR_RIGHT_ID_NAME = "action_bar_buttons_container_right";
+    private static final String FEED_TAB_ID_NAME = "feed_tab";
     private static final String CLIPS_TAB_ID_NAME = "clips_tab";
     private static final String ROOT_CLIPS_LAYOUT_ID_NAME = "root_clips_layout";
     private static final String CLIPS_SWIPE_REFRESH_CLASS = "ClipsSwipeRefreshLayout";
     private static final String UNDO_BUTTON_TAG = "jellyfinsta_home_refresh_undo_button";
+    private static final String REELS_OVERLAY_TAG = "jellyfinsta_reels_refresh_overlay";
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    private static int cachedActionBarRightId = -1;
+    private static int cachedFeedTabId = -1;
     private static int cachedClipsTabId = -1;
     private static int cachedRootClipsLayoutId = -1;
 
     @Nullable
     private static PendingHomeRefresh pendingHomeRefresh;
     @Nullable
-    private static WeakReference<Dialog> activeReelsDialogRef;
+    private static WeakReference<ViewGroup> activeReelsOverlayRef;
+    @Nullable
+    private static WeakReference<View> activeReelsCardRef;
+    private static boolean dismissingReelsOverlay;
 
     // Tab re-tap tracking state (single main-thread touch stream)
     private static boolean tabDownWasSelectedReels;
+    private static boolean tabDownWasSelectedHome;
     private static boolean tabTouchMoved;
     private static float tabDownRawX;
     private static float tabDownRawY;
     private static WeakReference<View> tabDownViewRef;
     private static boolean dispatchingSynthetic;
-    private static boolean bypassingReelsTabGuard;
+    private static boolean bypassingTabGuard;
 
     // Optional test seam overrides
     @Nullable
@@ -111,28 +124,31 @@ public final class RefreshPullGuard {
     }
 
     private static final class PendingHomeRefresh {
-        final WeakReference<View> refreshViewRef;
-        final WeakReference<Object> listenerRef;
-        final WeakReference<ViewGroup> containerRef;
-        final WeakReference<UndoCountdownButton> buttonRef;
+        final WeakReference<View> targetViewRef;
+        final WeakReference<ViewGroup> hostRef;
+        final WeakReference<UndoDropletButton> buttonRef;
         final Runnable fireRunnable;
-        @Nullable
-        final ValueAnimator animator;
+        final @Nullable ValueAnimator countdownAnimator;
+        final @Nullable ViewTreeObserver.OnPreDrawListener preDrawListener;
+        final float dropTravelPx;
+        boolean dismissing;
 
         PendingHomeRefresh(
-                View refreshView,
-                Object listener,
-                @Nullable ViewGroup container,
-                @Nullable UndoCountdownButton button,
+                View targetView,
+                @Nullable ViewGroup host,
+                @Nullable UndoDropletButton button,
                 Runnable fireRunnable,
-                @Nullable ValueAnimator animator
+                @Nullable ValueAnimator countdownAnimator,
+                @Nullable ViewTreeObserver.OnPreDrawListener preDrawListener,
+                float dropTravelPx
         ) {
-            this.refreshViewRef = new WeakReference<>(refreshView);
-            this.listenerRef = new WeakReference<>(listener);
-            this.containerRef = new WeakReference<>(container);
+            this.targetViewRef = new WeakReference<>(targetView);
+            this.hostRef = new WeakReference<>(host);
             this.buttonRef = new WeakReference<>(button);
             this.fireRunnable = fireRunnable;
-            this.animator = animator;
+            this.countdownAnimator = countdownAnimator;
+            this.preDrawListener = preDrawListener;
+            this.dropTravelPx = dropTravelPx;
         }
     }
 
@@ -184,7 +200,7 @@ public final class RefreshPullGuard {
                 if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                     return false;
                 }
-                showReelsConfirmDialog(activity, () -> {
+                showReelsConfirmOverlay(activity, () -> {
                     setRefreshingSafe(refreshView, true);
                     invokeRefreshableListener(listener);
                 });
@@ -194,7 +210,16 @@ public final class RefreshPullGuard {
             if (isHomeRefresh(sourceId)) {
                 if (!Pref.homeRefreshUndo()) return false;
                 stopSpinnerAsync(refreshView);
-                scheduleHomeUndo(refreshView, listener);
+                final WeakReference<View> viewRef = new WeakReference<>(refreshView);
+                final WeakReference<Object> listenerRef = new WeakReference<>(listener);
+                scheduleHomeUndo(refreshView, () -> {
+                    View savedView = viewRef.get();
+                    Object savedListener = listenerRef.get();
+                    if (savedView != null && savedListener != null && savedView.isAttachedToWindow()) {
+                        setRefreshingSafe(savedView, true);
+                        invokeRefreshableListener(savedListener);
+                    }
+                });
                 return true;
             }
             return false;
@@ -219,7 +244,7 @@ public final class RefreshPullGuard {
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return false;
             }
-            showReelsConfirmDialog(activity, () -> {
+            showReelsConfirmOverlay(activity, () -> {
                 setRefreshingSafe(refreshView, true);
                 invokeSwipeRefreshListener(listener);
             });
@@ -232,13 +257,13 @@ public final class RefreshPullGuard {
 
     /**
      * Called at the start of the tab item's onTouch(View, MotionEvent).
-     * Returns true when a re-tap on the already-selected Reels tab is intercepted.
+     * Intercepts re-taps on already-selected Reels or Home tabs when their respective guard is on.
      */
     public static boolean onTabChildTouch(@Nullable View view, @Nullable MotionEvent event) {
         try {
             if (view == null || event == null) return false;
-            if (dispatchingSynthetic || bypassingReelsTabGuard) return false;
-            if (!Pref.refreshPullGuard() || !Pref.reelsRefreshConfirm()) return false;
+            if (dispatchingSynthetic || bypassingTabGuard) return false;
+            if (!Pref.refreshPullGuard()) return false;
 
             int action = event.getActionMasked();
             switch (action) {
@@ -246,12 +271,19 @@ public final class RefreshPullGuard {
                     tabTouchMoved = false;
                     tabDownRawX = event.getRawX();
                     tabDownRawY = event.getRawY();
-                    tabDownWasSelectedReels = view.isSelected() && isReelsTabView(view);
-                    tabDownViewRef = tabDownWasSelectedReels ? new WeakReference<>(view) : null;
+                    boolean selected = view.isSelected();
+                    tabDownWasSelectedReels = selected && Pref.reelsRefreshConfirm() && isReelsTabView(view);
+                    tabDownWasSelectedHome = !tabDownWasSelectedReels
+                            && selected
+                            && Pref.homeRefreshUndo()
+                            && isHomeTabView(view);
+                    tabDownViewRef = (tabDownWasSelectedReels || tabDownWasSelectedHome)
+                            ? new WeakReference<>(view)
+                            : null;
                     return false;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    if (tabDownWasSelectedReels && !tabTouchMoved) {
+                    if ((tabDownWasSelectedReels || tabDownWasSelectedHome) && !tabTouchMoved) {
                         int slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
                         float dx = event.getRawX() - tabDownRawX;
                         float dy = event.getRawY() - tabDownRawY;
@@ -266,15 +298,23 @@ public final class RefreshPullGuard {
                     return false;
                 }
                 case MotionEvent.ACTION_UP: {
-                    boolean matches = tabDownWasSelectedReels
+                    boolean isReelsMatch = tabDownWasSelectedReels
                             && !tabTouchMoved
                             && tabDownViewRef != null
                             && tabDownViewRef.get() == view
                             && isPointInsideView(view, event.getX(), event.getY())
                             && view.isSelected()
                             && isReelsTabView(view);
+                    boolean isHomeMatch = tabDownWasSelectedHome
+                            && !tabTouchMoved
+                            && tabDownViewRef != null
+                            && tabDownViewRef.get() == view
+                            && isPointInsideView(view, event.getX(), event.getY())
+                            && view.isSelected()
+                            && isHomeTabView(view);
                     clearTabTouchState();
-                    if (!matches) return false;
+
+                    if (!isReelsMatch && !isHomeMatch) return false;
 
                     Activity activity = unwrapActivity(view.getContext());
                     if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -283,12 +323,21 @@ public final class RefreshPullGuard {
 
                     sendSyntheticCancel(view, event);
                     final WeakReference<View> viewRef = new WeakReference<>(view);
-                    showReelsConfirmDialog(activity, () -> {
-                        View target = viewRef.get();
-                        if (target != null && target.isAttachedToWindow()) {
-                            replayReelsTabTap(target);
-                        }
-                    });
+                    if (isReelsMatch) {
+                        showReelsConfirmOverlay(activity, () -> {
+                            View target = viewRef.get();
+                            if (target != null && target.isAttachedToWindow()) {
+                                replayTabTap(target);
+                            }
+                        });
+                    } else {
+                        scheduleHomeUndo(view, () -> {
+                            View target = viewRef.get();
+                            if (target != null && target.isAttachedToWindow()) {
+                                replayTabTap(target);
+                            }
+                        });
+                    }
                     return true;
                 }
                 default:
@@ -302,55 +351,71 @@ public final class RefreshPullGuard {
     }
 
     // -------------------------------------------------------------------------
-    // Home 5-second Undo button
+    // Home Liquid Glass droplet Undo button (bottom-right above dock)
     // -------------------------------------------------------------------------
 
-    static void scheduleHomeUndo(View refreshView, Object listener) {
+    static void scheduleHomeUndo(View triggerView, Runnable onFire) {
         cancelPendingHomeRefresh(false);
 
-        ViewGroup container = findHomeActionBarRightContainer(refreshView);
-        Context context = container != null ? container.getContext() : refreshView.getContext();
-        UndoCountdownButton undoButton = null;
-        ValueAnimator animator = null;
+        long timeoutMs = getUndoTimeoutMs();
+        Activity activity = unwrapActivity(triggerView.getContext());
+        ViewGroup host = findOverlayHost(activity, triggerView);
+        Context context = host != null ? host.getContext() : triggerView.getContext();
+        float density = context.getResources().getDisplayMetrics().density;
+        boolean dark = isNightMode(context);
 
-        if (container != null) {
-            // Remove any leftover undo button with our tag before adding a fresh one
-            View stale = container.findViewWithTag(UNDO_BUTTON_TAG);
+        UndoDropletButton undoButton = null;
+        ValueAnimator countdownAnimator = null;
+        ViewTreeObserver.OnPreDrawListener preDrawListener = null;
+        int sizePx = Math.round(52f * density);
+        int gapPx = Math.round(12f * density);
+        float dropTravelPx = gapPx + sizePx * 0.62f;
+
+        if (host != null) {
+            View stale = host.findViewWithTag(UNDO_BUTTON_TAG);
             if (stale != null) {
-                container.removeView(stale);
+                host.removeView(stale);
             }
 
-            undoButton = new UndoCountdownButton(context, isNightMode(context));
+            undoButton = new UndoDropletButton(activity, context, dark);
             undoButton.setTag(UNDO_BUTTON_TAG);
             undoButton.setContentDescription(safeStr("jellyfinsta_refresh_undo_desc", "Undo pending refresh"));
-            int sizePx = dp(context, 34);
-            ViewGroup.MarginLayoutParams lp = createActionBarLayoutParams(container, sizePx, dp(context, 4));
+            undoButton.setElevation(Math.round(8f * density));
+
+            FrameLayout.LayoutParams lp = createUndoButtonLayoutParams(activity, host, sizePx, gapPx, density);
             undoButton.setLayoutParams(lp);
+            undoButton.setPivotX(sizePx * 0.5f);
+            undoButton.setPivotY(sizePx * 0.5f);
+
+            // Start tucked down inside the dock top edge so it emerges like a liquid droplet
             undoButton.setAlpha(0f);
-            undoButton.setScaleX(0.7f);
-            undoButton.setScaleY(0.7f);
+            undoButton.setTranslationY(dropTravelPx);
+            undoButton.setScaleX(0.38f);
+            undoButton.setScaleY(0.62f);
 
-            // Insert at index 0 so it sits right next to Piko's settings icon / top-right controls
-            container.addView(undoButton, 0);
-            undoButton.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(200L)
-                    .setInterpolator(new OvershootInterpolator(1.3f))
-                    .start();
+            host.addView(undoButton);
+            animateDropletPopIn(undoButton, dropTravelPx, 340L, 1.55f);
 
-            final UndoCountdownButton finalButton = undoButton;
-            animator = ValueAnimator.ofFloat(1f, 0f);
-            animator.setDuration(HOME_UNDO_TIMEOUT_MS);
-            animator.setInterpolator(null); // linear countdown
-            animator.addUpdateListener(anim -> finalButton.setProgress((float) anim.getAnimatedValue()));
-            animator.start();
+            final UndoDropletButton finalButton = undoButton;
+            countdownAnimator = ValueAnimator.ofFloat(1f, 0f);
+            countdownAnimator.setDuration(timeoutMs);
+            countdownAnimator.setInterpolator(null); // linear countdown ring
+            countdownAnimator.addUpdateListener(anim -> finalButton.setProgress((float) anim.getAnimatedValue()));
+            countdownAnimator.start();
+
+            preDrawListener = () -> {
+                if (finalButton.isAttachedToWindow()) {
+                    finalButton.invalidate();
+                }
+                return true;
+            };
+            host.getViewTreeObserver().addOnPreDrawListener(preDrawListener);
 
             undoButton.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 cancelPendingHomeRefresh(true);
             });
+            final UndoDropletButton btnRef = undoButton;
             undoButton.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                 @Override
                 public void onViewAttachedToWindow(@NonNull View v) {
@@ -359,7 +424,7 @@ public final class RefreshPullGuard {
                 @Override
                 public void onViewDetachedFromWindow(@NonNull View v) {
                     PendingHomeRefresh current = pendingHomeRefresh;
-                    if (current != null && current.buttonRef.get() == v) {
+                    if (current != null && !current.dismissing && current.buttonRef.get() == btnRef) {
                         cancelPendingHomeRefresh(false);
                     }
                 }
@@ -368,29 +433,24 @@ public final class RefreshPullGuard {
 
         final Runnable fireRunnable = () -> {
             PendingHomeRefresh current = pendingHomeRefresh;
-            if (current == null || current.refreshViewRef.get() != refreshView) {
+            if (current == null || current.targetViewRef.get() != triggerView) {
                 return;
             }
-            Object savedListener = current.listenerRef.get();
-            View savedView = current.refreshViewRef.get();
-            cleanupPendingUi(current);
             pendingHomeRefresh = null;
-
-            if (savedView != null && savedListener != null && savedView.isAttachedToWindow()) {
-                setRefreshingSafe(savedView, true);
-                invokeRefreshableListener(savedListener);
-            }
+            dismissUndoUi(current, true);
+            onFire.run();
         };
 
         pendingHomeRefresh = new PendingHomeRefresh(
-                refreshView,
-                listener,
-                container,
+                triggerView,
+                host,
                 undoButton,
                 fireRunnable,
-                animator
+                countdownAnimator,
+                preDrawListener,
+                dropTravelPx
         );
-        MAIN_HANDLER.postDelayed(fireRunnable, HOME_UNDO_TIMEOUT_MS);
+        MAIN_HANDLER.postDelayed(fireRunnable, timeoutMs);
     }
 
     public static void cancelPendingHomeRefresh(boolean showToast) {
@@ -398,7 +458,7 @@ public final class RefreshPullGuard {
         if (current == null) return;
         pendingHomeRefresh = null;
         MAIN_HANDLER.removeCallbacks(current.fireRunnable);
-        cleanupPendingUi(current);
+        dismissUndoUi(current, true);
         if (showToast) {
             try {
                 Utils.showToastShort(safeStr("jellyfinsta_refresh_cancelled", "Refresh cancelled"));
@@ -407,112 +467,107 @@ public final class RefreshPullGuard {
         }
     }
 
-    private static void cleanupPendingUi(PendingHomeRefresh pending) {
-        if (pending.animator != null) {
-            pending.animator.cancel();
+    private static void dismissUndoUi(PendingHomeRefresh pending, boolean animate) {
+        pending.dismissing = true;
+        if (pending.countdownAnimator != null) {
+            pending.countdownAnimator.cancel();
         }
-        UndoCountdownButton button = pending.buttonRef.get();
-        ViewGroup container = pending.containerRef.get();
-        if (button != null && container != null) {
+        ViewGroup host = pending.hostRef.get();
+        if (host != null && pending.preDrawListener != null) {
+            try {
+                host.getViewTreeObserver().removeOnPreDrawListener(pending.preDrawListener);
+            } catch (Throwable ignored) {
+            }
+        }
+        UndoDropletButton button = pending.buttonRef.get();
+        if (button != null && host != null && button.getParent() == host) {
             button.animate().cancel();
-            if (button.getParent() == container) {
-                button.animate()
-                        .alpha(0f)
-                        .scaleX(0.7f)
-                        .scaleY(0.7f)
-                        .setDuration(140L)
-                        .withEndAction(() -> {
-                            if (button.getParent() == container) {
-                                container.removeView(button);
-                            }
-                        })
-                        .start();
+            if (animate) {
+                animateDropletAbsorbOut(button, pending.dropTravelPx, 190L, () -> {
+                    if (button.getParent() == host) {
+                        host.removeView(button);
+                    }
+                });
+            } else {
+                host.removeView(button);
             }
         }
     }
 
-    private static ViewGroup.MarginLayoutParams createActionBarLayoutParams(
-            ViewGroup container,
+    private static FrameLayout.LayoutParams createUndoButtonLayoutParams(
+            @Nullable Activity activity,
+            ViewGroup host,
             int sizePx,
-            int sideMarginPx
+            int gapPx,
+            float density
     ) {
-        if (container instanceof LinearLayout) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sizePx, sizePx);
-            lp.gravity = Gravity.CENTER_VERTICAL;
-            lp.setMarginStart(sideMarginPx);
-            lp.setMarginEnd(sideMarginPx);
-            return lp;
+        int dockTopFromBottom = LiquidGlassDock.getDockTopFromBottomPx(activity);
+        int endMargin = Math.round(16f * density);
+        Rect dockBounds = new Rect();
+        if (activity != null && host.getWidth() > 0 && LiquidGlassDock.getDockBoundsInWindow(activity, dockBounds)) {
+            int[] hostLoc = new int[2];
+            host.getLocationInWindow(hostLoc);
+            int hostRight = hostLoc[0] + host.getWidth();
+            int dockRightInset = Math.max(0, hostRight - dockBounds.right);
+            endMargin = dockRightInset + Math.round(6f * density);
         }
-        if (container instanceof FrameLayout) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER_VERTICAL);
-            lp.setMarginStart(sideMarginPx);
-            lp.setMarginEnd(sideMarginPx);
-            return lp;
-        }
-        ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(sizePx, sizePx);
-        lp.setMarginStart(sideMarginPx);
-        lp.setMarginEnd(sideMarginPx);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                sizePx,
+                sizePx,
+                Gravity.BOTTOM | Gravity.END
+        );
+        lp.bottomMargin = dockTopFromBottom + gapPx;
+        lp.rightMargin = endMargin;
+        lp.setMarginEnd(endMargin);
         return lp;
     }
 
-    @Nullable
-    static ViewGroup findHomeActionBarRightContainer(View refreshView) {
-        int id = resolveActionBarRightId(refreshView.getContext());
-        if (id == 0) return null;
-
-        // Walk up the view tree from the refresh parent to prefer the enclosing Home container
-        ViewParent parent = refreshView.getParent();
-        while (parent instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) parent;
-            View found = group.findViewById(id);
-            if (found instanceof ViewGroup) {
-                return (ViewGroup) found;
-            }
-            parent = group.getParent();
-        }
-
-        Activity activity = unwrapActivity(refreshView.getContext());
-        if (activity != null) {
-            View found = activity.findViewById(id);
-            if (found instanceof ViewGroup) {
-                return (ViewGroup) found;
-            }
-        }
-        return null;
-    }
-
     // -------------------------------------------------------------------------
-    // Reels Liquid Glass confirmation dialog
+    // Reels Liquid Glass droplet flyout menu (above dock, ZERO outside blur)
     // -------------------------------------------------------------------------
 
-    static void showReelsConfirmDialog(Activity activity, Runnable onConfirm) {
-        Dialog existing = activeReelsDialogRef != null ? activeReelsDialogRef.get() : null;
-        if (existing != null && existing.isShowing()) {
+    static void showReelsConfirmOverlay(Activity activity, Runnable onConfirm) {
+        ViewGroup existing = activeReelsOverlayRef != null ? activeReelsOverlayRef.get() : null;
+        if (existing != null && existing.isAttachedToWindow()) {
             return;
+        }
+        ViewGroup host = findOverlayHost(activity, null);
+        if (host == null) return;
+
+        View stale = host.findViewWithTag(REELS_OVERLAY_TAG);
+        if (stale != null) {
+            host.removeView(stale);
         }
 
         boolean dark = isNightMode(activity);
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setCanceledOnTouchOutside(true);
+        float density = activity.getResources().getDisplayMetrics().density;
+        int gapPx = Math.round(12f * density);
+        int dockTopFromBottom = LiquidGlassDock.getDockTopFromBottomPx(activity);
 
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(dark ? 0.45f : 0.30f);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Api31WindowBlurBridge.applyBlurBehind(window, 48);
-            }
-        }
+        // Full-bounds transparent overlay (NO dim blur, NO WindowManager blur-behind!)
+        FrameLayout overlay = new FrameLayout(activity);
+        overlay.setTag(REELS_OVERLAY_TAG);
+        overlay.setBackgroundColor(Color.TRANSPARENT);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setFocusableInTouchMode(true);
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        int hPad = dp(activity, 22);
-        int vPad = dp(activity, 22);
-        card.setPadding(hPad, vPad, hPad, dp(activity, 18));
-        card.setBackground(new LiquidGlassCardDrawable(activity, dark));
+        int hPad = dp(activity, 20);
+        int vPad = dp(activity, 18);
+        card.setPadding(hPad, vPad, hPad, dp(activity, 16));
+        card.setElevation(Math.round(10f * density));
+        LiquidGlassSurfaceDrawable cardGlass = new LiquidGlassSurfaceDrawable(
+                activity,
+                card,
+                overlay,
+                dark,
+                dp(activity, 28)
+        );
+        card.setBackground(cardGlass);
+        card.setClickable(true);
 
         int primaryText = dark ? Color.WHITE : 0xFF111114;
         int secondaryText = dark ? 0xCCFFFFFF : 0xB3111114;
@@ -520,7 +575,7 @@ public final class RefreshPullGuard {
         TextView titleView = new TextView(activity);
         titleView.setText(safeStr("jellyfinsta_reels_refresh_title", "Refresh Reels?"));
         titleView.setTextColor(primaryText);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         titleView.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         titleView.setGravity(Gravity.CENTER);
         card.addView(titleView);
@@ -531,13 +586,13 @@ public final class RefreshPullGuard {
                 "Reload your Reels feed and lose your current position?"
         ));
         messageView.setTextColor(secondaryText);
-        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         messageView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        msgLp.topMargin = dp(activity, 8);
+        msgLp.topMargin = dp(activity, 6);
         card.addView(messageView, msgLp);
 
         LinearLayout buttonsRow = new LinearLayout(activity);
@@ -547,20 +602,15 @@ public final class RefreshPullGuard {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        rowLp.topMargin = dp(activity, 20);
+        rowLp.topMargin = dp(activity, 16);
 
         TextView cancelBtn = createGlassPillButton(
                 activity,
                 safeStr("jellyfinsta_cancel", "Cancel"),
-                dark ? 0x1FFFFFFF : 0x14000000,
-                dark ? 0x33FFFFFF : 0x22000000,
+                dark ? 0x22FFFFFF : 0x160F172A,
+                dark ? 0x38FFFFFF : 0x240F172A,
                 primaryText
         );
-        cancelBtn.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            dialog.dismiss();
-        });
-
         TextView refreshBtn = createGlassPillButton(
                 activity,
                 safeStr("jellyfinsta_reels_refresh_action", "Refresh"),
@@ -568,56 +618,148 @@ public final class RefreshPullGuard {
                 dark ? 0xFFFFFFFF : 0xFF111114,
                 dark ? 0xFF111114 : Color.WHITE
         );
-        refreshBtn.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            dialog.dismiss();
-            onConfirm.run();
-        });
 
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, dp(activity, 42), 1f);
         cancelLp.setMarginEnd(dp(activity, 6));
-        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(activity, 42), 1f);
         refreshLp.setMarginStart(dp(activity, 6));
 
         buttonsRow.addView(cancelBtn, cancelLp);
         buttonsRow.addView(refreshBtn, refreshLp);
         card.addView(buttonsRow, rowLp);
 
-        FrameLayout wrapper = new FrameLayout(activity);
-        int widthPx = Math.min(dp(activity, 310),
-                Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.84f));
+        int widthPx = Math.min(dp(activity, 296),
+                Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.82f));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 widthPx,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
         );
-        wrapper.addView(card, cardLp);
-        wrapper.setOnClickListener(v -> dialog.dismiss());
-        card.setClickable(true);
+        cardLp.bottomMargin = dockTopFromBottom + gapPx;
+        overlay.addView(card, cardLp);
 
-        dialog.setContentView(wrapper);
-        dialog.setOnDismissListener(d -> {
-            if (activeReelsDialogRef != null && activeReelsDialogRef.get() == d) {
-                activeReelsDialogRef = null;
+        // Live backdrop invalidation while video plays behind the glass card
+        final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+            if (card.isAttachedToWindow()) {
+                card.invalidate();
             }
+            return true;
+        };
+        host.getViewTreeObserver().addOnPreDrawListener(preDrawListener);
+
+        final Runnable cleanupAndDismiss = () -> dismissReelsOverlay(host, overlay, card, preDrawListener);
+
+        overlay.setOnClickListener(v -> cleanupAndDismiss.run());
+        cancelBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            cleanupAndDismiss.run();
+        });
+        refreshBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            dismissReelsOverlay(host, overlay, card, preDrawListener);
+            onConfirm.run();
+        });
+        overlay.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                cleanupAndDismiss.run();
+                return true;
+            }
+            return false;
         });
 
+        float approxTravelPx = gapPx + dp(activity, 86);
         card.setAlpha(0f);
-        card.setScaleX(0.90f);
-        card.setScaleY(0.90f);
-        activeReelsDialogRef = new WeakReference<>(dialog);
-        dialog.show();
+        card.setTranslationY(approxTravelPx);
+        card.setScaleX(0.32f);
+        card.setScaleY(0.46f);
+        card.setPivotX(widthPx * 0.5f);
 
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dismissingReelsOverlay = false;
+        activeReelsOverlayRef = new WeakReference<>(overlay);
+        activeReelsCardRef = new WeakReference<>(card);
+
+        host.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        overlay.requestFocus();
+
+        card.post(() -> {
+            int h = card.getHeight();
+            if (h > 0) {
+                card.setPivotY(h);
+            }
+        });
+        animateDropletPopIn(card, approxTravelPx, 330L, 1.32f);
+    }
+
+    private static void dismissReelsOverlay(
+            ViewGroup host,
+            ViewGroup overlay,
+            View card,
+            ViewTreeObserver.OnPreDrawListener preDrawListener
+    ) {
+        if (dismissingReelsOverlay) return;
+        dismissingReelsOverlay = true;
+        try {
+            host.getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
+        } catch (Throwable ignored) {
         }
+        float travelPx = Math.max(dp(overlay.getContext(), 76), card.getHeight() * 0.45f);
+        card.animate().cancel();
+        animateDropletAbsorbOut(card, travelPx, 190L, () -> {
+            if (overlay.getParent() == host) {
+                host.removeView(overlay);
+            }
+            if (activeReelsOverlayRef != null && activeReelsOverlayRef.get() == overlay) {
+                activeReelsOverlayRef = null;
+                activeReelsCardRef = null;
+            }
+            dismissingReelsOverlay = false;
+        });
+    }
 
-        card.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
+    // -------------------------------------------------------------------------
+    // Droplet bounce animations (matching Instagram's pull-to-refresh rhythm)
+    // -------------------------------------------------------------------------
+
+    private static void animateDropletPopIn(View target, float startTranslationY, long durationMs, float tension) {
+        target.setTranslationY(startTranslationY);
+        AnimatorSet set = new AnimatorSet();
+
+        ObjectAnimator moveY = ObjectAnimator.ofFloat(target, View.TRANSLATION_Y, startTranslationY, 0f);
+        moveY.setDuration(durationMs);
+        moveY.setInterpolator(new OvershootInterpolator(tension));
+
+        ObjectAnimator scaleX = ObjectAnimator.ofFloat(target, View.SCALE_X, target.getScaleX(), 0.90f, 1.04f, 1f);
+        scaleX.setDuration(durationMs + 70L);
+        scaleX.setInterpolator(new DecelerateInterpolator(1.25f));
+
+        ObjectAnimator scaleY = ObjectAnimator.ofFloat(target, View.SCALE_Y, target.getScaleY(), 1.13f, 0.96f, 1f);
+        scaleY.setDuration(durationMs + 70L);
+        scaleY.setInterpolator(new DecelerateInterpolator(1.25f));
+
+        ObjectAnimator alpha = ObjectAnimator.ofFloat(target, View.ALPHA, 0f, 1f);
+        alpha.setDuration(130L);
+
+        set.playTogether(moveY, scaleX, scaleY, alpha);
+        set.start();
+    }
+
+    private static void animateDropletAbsorbOut(
+            View target,
+            float endTranslationY,
+            long durationMs,
+            Runnable onEnd
+    ) {
+        target.animate()
+                .translationY(endTranslationY)
+                .scaleX(0.42f)
+                .scaleY(0.54f)
+                .alpha(0f)
+                .setDuration(durationMs)
+                .setInterpolator(new AccelerateInterpolator(1.35f))
+                .withEndAction(onEnd)
                 .start();
     }
 
@@ -631,7 +773,7 @@ public final class RefreshPullGuard {
         TextView btn = new TextView(context);
         btn.setText(text);
         btn.setTextColor(textColor);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         btn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         btn.setGravity(Gravity.CENTER);
         btn.setClickable(true);
@@ -639,7 +781,7 @@ public final class RefreshPullGuard {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(context, 22));
+        bg.setCornerRadius(dp(context, 21));
         bg.setColor(fillColor);
         bg.setStroke(Math.max(1, dp(context, 1)), strokeColor);
         btn.setBackground(bg);
@@ -649,6 +791,10 @@ public final class RefreshPullGuard {
     // -------------------------------------------------------------------------
     // Helpers: identification, spinner control, synthetic touch replay
     // -------------------------------------------------------------------------
+
+    static long getUndoTimeoutMs() {
+        return Pref.refreshUndoTimeoutSeconds() * 1000L;
+    }
 
     static boolean isHomeRefresh(@Nullable String sourceId) {
         return HOME_SOURCE_ID.equals(sourceId);
@@ -666,8 +812,7 @@ public final class RefreshPullGuard {
 
     static boolean isReelsSwipeRefreshView(@Nullable View view) {
         if (view == null) return false;
-        String name = view.getClass().getName();
-        if (name.contains(CLIPS_SWIPE_REFRESH_CLASS)) {
+        if (view.getClass().getName().contains(CLIPS_SWIPE_REFRESH_CLASS)) {
             return true;
         }
         return isInsideRootClipsLayout(view);
@@ -693,10 +838,16 @@ public final class RefreshPullGuard {
             return true;
         }
         CharSequence cd = view.getContentDescription();
-        if (cd != null && cd.toString().toLowerCase().contains("reel")) {
+        return cd != null && cd.toString().toLowerCase().contains("reel");
+    }
+
+    static boolean isHomeTabView(View view) {
+        int feedTabId = resolveFeedTabId(view.getContext());
+        if (feedTabId != 0 && view.getId() == feedTabId) {
             return true;
         }
-        return false;
+        CharSequence cd = view.getContentDescription();
+        return cd != null && cd.toString().toLowerCase().contains("home");
     }
 
     private static boolean isPointInsideView(View view, float x, float y) {
@@ -718,8 +869,8 @@ public final class RefreshPullGuard {
         }
     }
 
-    private static void replayReelsTabTap(View view) {
-        bypassingReelsTabGuard = true;
+    private static void replayTabTap(View view) {
+        bypassingTabGuard = true;
         try {
             long now = SystemClock.uptimeMillis();
             float cx = Math.max(1f, view.getWidth() * 0.5f);
@@ -734,12 +885,13 @@ public final class RefreshPullGuard {
                 up.recycle();
             }
         } finally {
-            bypassingReelsTabGuard = false;
+            bypassingTabGuard = false;
         }
     }
 
     private static void clearTabTouchState() {
         tabDownWasSelectedReels = false;
+        tabDownWasSelectedHome = false;
         tabTouchMoved = false;
         tabDownViewRef = null;
     }
@@ -754,6 +906,25 @@ public final class RefreshPullGuard {
             m.invoke(refreshView, refreshing);
         } catch (Throwable ignored) {
         }
+    }
+
+    @Nullable
+    private static ViewGroup findOverlayHost(@Nullable Activity activity, @Nullable View fallbackView) {
+        if (activity != null) {
+            View content = activity.findViewById(android.R.id.content);
+            if (content instanceof ViewGroup) {
+                return (ViewGroup) content;
+            }
+        }
+        if (fallbackView != null) {
+            View root = fallbackView.getRootView();
+            if (root != null) {
+                View content = root.findViewById(android.R.id.content);
+                if (content instanceof ViewGroup) return (ViewGroup) content;
+                if (root instanceof ViewGroup) return (ViewGroup) root;
+            }
+        }
+        return null;
     }
 
     @Nullable
@@ -801,11 +972,11 @@ public final class RefreshPullGuard {
         }
     }
 
-    private static int resolveActionBarRightId(Context context) {
-        if (cachedActionBarRightId == -1) {
-            cachedActionBarRightId = resolveId(context, ACTION_BAR_RIGHT_ID_NAME);
+    private static int resolveFeedTabId(Context context) {
+        if (cachedFeedTabId == -1) {
+            cachedFeedTabId = resolveId(context, FEED_TAB_ID_NAME);
         }
-        return cachedActionBarRightId;
+        return cachedFeedTabId;
     }
 
     private static int resolveClipsTabId(Context context) {
@@ -823,42 +994,41 @@ public final class RefreshPullGuard {
     }
 
     // -------------------------------------------------------------------------
-    // Custom drawables / views
+    // Liquid Glass rendering (matches LiquidGlassDock AGSL shader, frost & rim)
     // -------------------------------------------------------------------------
 
-    static final class UndoCountdownButton extends View {
+    static final class UndoDropletButton extends View {
         private final float density;
         private final boolean dark;
+        private final LiquidGlassSurfaceDrawable glassDrawable;
         private float progress = 1f;
 
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF arcBounds = new RectF();
         private final Path arrowPath = new Path();
 
-        UndoCountdownButton(Context context, boolean dark) {
+        UndoDropletButton(@Nullable Activity activity, Context context, boolean dark) {
             super(context);
             this.density = context.getResources().getDisplayMetrics().density;
             this.dark = dark;
+            this.glassDrawable = new LiquidGlassSurfaceDrawable(activity, this, this, dark, -1f);
             setClickable(true);
             setFocusable(true);
-
-            bgPaint.setStyle(Paint.Style.FILL);
-            bgPaint.setColor(dark ? 0x33FFFFFF : 0x1F000000);
+            setBackground(glassDrawable);
 
             trackPaint.setStyle(Paint.Style.STROKE);
-            trackPaint.setStrokeWidth(2.2f * density);
-            trackPaint.setColor(dark ? 0x38FFFFFF : 0x26000000);
+            trackPaint.setStrokeWidth(2.4f * density);
+            trackPaint.setColor(dark ? 0x33FFFFFF : 0x240F172A);
 
             arcPaint.setStyle(Paint.Style.STROKE);
-            arcPaint.setStrokeWidth(2.4f * density);
+            arcPaint.setStrokeWidth(2.6f * density);
             arcPaint.setStrokeCap(Paint.Cap.ROUND);
             arcPaint.setColor(dark ? 0xFFFFFFFF : 0xFF111114);
 
             iconPaint.setStyle(Paint.Style.STROKE);
-            iconPaint.setStrokeWidth(1.9f * density);
+            iconPaint.setStrokeWidth(2.1f * density);
             iconPaint.setStrokeCap(Paint.Cap.ROUND);
             iconPaint.setStrokeJoin(Paint.Join.ROUND);
             iconPaint.setColor(dark ? 0xFFFFFFFF : 0xFF111114);
@@ -879,101 +1049,171 @@ public final class RefreshPullGuard {
             float h = getHeight();
             float cx = w * 0.5f;
             float cy = h * 0.5f;
-            float radius = Math.min(w, h) * 0.5f - 2.2f * density;
+            float ringRadius = Math.min(w, h) * 0.5f - 4.2f * density;
 
-            canvas.drawCircle(cx, cy, radius, bgPaint);
-            arcBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            canvas.drawCircle(cx, cy, radius, trackPaint);
+            arcBounds.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius);
+            canvas.drawCircle(cx, cy, ringRadius, trackPaint);
             if (progress > 0f) {
                 canvas.drawArc(arcBounds, -90f, -360f * progress, false, arcPaint);
             }
 
-            // Crisp undo arc arrow
-            float r = radius * 0.48f;
+            // Crisp undo arc arrow centered inside the glass droplet
+            float r = ringRadius * 0.46f;
             arrowPath.reset();
-            arrowPath.addArc(cx - r, cy - r + 0.5f * density, cx + r, cy + r + 0.5f * density, -165f, 225f);
+            arrowPath.addArc(cx - r, cy - r + 0.6f * density, cx + r, cy + r + 0.6f * density, -165f, 225f);
             canvas.drawPath(arrowPath, iconPaint);
 
-            // Arrowhead on the top-left tip
             float tipX = cx - r * 0.96f;
-            float tipY = cy - r * 0.14f + 0.5f * density;
-            canvas.drawLine(tipX, tipY, tipX - 0.2f * density, tipY - 4.0f * density, iconPaint);
-            canvas.drawLine(tipX, tipY, tipX + 3.9f * density, tipY + 0.4f * density, iconPaint);
+            float tipY = cy - r * 0.14f + 0.6f * density;
+            canvas.drawLine(tipX, tipY, tipX - 0.3f * density, tipY - 4.3f * density, iconPaint);
+            canvas.drawLine(tipX, tipY, tipX + 4.3f * density, tipY + 0.5f * density, iconPaint);
         }
     }
 
-    static final class LiquidGlassCardDrawable extends Drawable {
+    static final class LiquidGlassSurfaceDrawable extends Drawable {
+        @Nullable
+        private final WeakReference<Activity> activityRef;
+        private final WeakReference<View> targetViewRef;
+        private final WeakReference<View> skipViewRef;
         private final float density;
         private final boolean dark;
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint innerBevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF cardRect = new RectF();
-        private final RectF innerRect = new RectF();
-        private int lastW = -1;
-        private int lastH = -1;
+        private final float fixedRadiusPx;
 
-        LiquidGlassCardDrawable(Context context, boolean dark) {
-            this.density = context.getResources().getDisplayMetrics().density;
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bodyFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF surfaceRect = new RectF();
+        private final Path surfacePath = new Path();
+
+        private int lastRimW = -1;
+        private int lastRimH = -1;
+        private float lastRimVal = -1f;
+
+        @Nullable
+        private final Object renderBridge;
+
+        LiquidGlassSurfaceDrawable(
+                @Nullable Activity activity,
+                View targetView,
+                View skipView,
+                boolean dark,
+                float fixedRadiusPx
+        ) {
+            this.activityRef = new WeakReference<>(activity);
+            this.targetViewRef = new WeakReference<>(targetView);
+            this.skipViewRef = new WeakReference<>(skipView);
+            this.density = targetView.getResources().getDisplayMetrics().density;
             this.dark = dark;
-            fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(dark ? 0xCC1C1D22 : 0xD9F8F9FC);
+            this.fixedRadiusPx = fixedRadiusPx;
 
-            rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(Math.max(1f, 1.25f * density));
-
-            innerBevelPaint.setStyle(Paint.Style.STROKE);
-            innerBevelPaint.setStrokeWidth(Math.max(1f, 0.75f * density));
-            innerBevelPaint.setColor(dark ? 0x1FFFFFFF : 0x4DFFFFFF);
+            this.shadowPaint.setColor(Color.TRANSPARENT);
+            this.rimStrokePaint.setStyle(Paint.Style.STROKE);
+            this.rimStrokePaint.setStrokeWidth(1f * density);
+            this.renderBridge = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? new Api29SurfaceGlassBridge(density)
+                    : null;
         }
 
         @Override
         public void draw(@NonNull Canvas canvas) {
-            float w = getBounds().width();
-            float h = getBounds().height();
-            if (w <= 0 || h <= 0) return;
-            float r = 28f * density;
-            float inset = 1f * density;
-            cardRect.set(inset, inset, w - inset, h - inset);
-            innerRect.set(inset + 1.4f * density, inset + 1.4f * density,
-                    w - inset - 1.4f * density, h - inset - 1.4f * density);
+            Rect bounds = getBounds();
+            if (bounds.isEmpty()) return;
 
-            if (lastW != (int) w || lastH != (int) h) {
-                lastW = (int) w;
-                lastH = (int) h;
-                sheenPaint.setShader(new LinearGradient(
-                        0f, 0f, 0f, h,
-                        dark ? new int[]{0x38FFFFFF, 0x0AFFFFFF, 0x14000000}
-                                : new int[]{0x80FFFFFF, 0x1AFFFFFF, 0x0D000000},
-                        new float[]{0f, 0.45f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
-                rimPaint.setShader(new LinearGradient(
-                        0f, 0f, w, h,
-                        dark ? new int[]{0x7AFFFFFF, 0x26FFFFFF, 0x52FFFFFF}
-                                : new int[]{0xCCFFFFFF, 0x33000000, 0x99FFFFFF},
-                        new float[]{0f, 0.5f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
+            float radius = fixedRadiusPx > 0f
+                    ? Math.min(fixedRadiusPx, bounds.height() * 0.5f)
+                    : bounds.height() * 0.5f;
+            float frost = Pref.liquidGlassDockFrostPercent() / 100f;
+            float rim = Pref.liquidGlassDockRimPercent() / 100f;
+
+            surfaceRect.set(bounds);
+            surfacePath.reset();
+            surfacePath.addRoundRect(surfaceRect, radius, radius, Path.Direction.CW);
+
+            // 1. Soft ambient shadow matching LiquidGlassDock
+            shadowPaint.setShadowLayer(
+                    10f * density,
+                    0f,
+                    3f * density,
+                    dark ? 0x55000000 : 0x22000000
+            );
+            canvas.drawRoundRect(surfaceRect, radius, radius, shadowPaint);
+
+            // 2. Live refracted / blurred glass strictly INSIDE this surface (0 blur outside!)
+            boolean drewHardwareGlass = false;
+            View targetView = targetViewRef.get();
+            if (targetView != null
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    && canvas.isHardwareAccelerated()
+                    && renderBridge instanceof Api29SurfaceGlassBridge) {
+                Api29SurfaceGlassBridge bridge = (Api29SurfaceGlassBridge) renderBridge;
+                drewHardwareGlass = bridge.drawGlass(
+                        canvas,
+                        activityRef.get(),
+                        targetView,
+                        skipViewRef.get(),
+                        bounds,
+                        radius,
+                        frost,
+                        rim,
+                        dark
+                );
             }
 
-            canvas.drawRoundRect(cardRect, r, r, fillPaint);
-            canvas.drawRoundRect(cardRect, r, r, sheenPaint);
-            canvas.drawRoundRect(innerRect, r - 1.4f * density, r - 1.4f * density, innerBevelPaint);
-            canvas.drawRoundRect(cardRect, r, r, rimPaint);
+            int clipSave = canvas.save();
+            canvas.clipPath(surfacePath);
+            if (!drewHardwareGlass) {
+                bodyFillPaint.setShader(null);
+                int alpha = Math.round((0.58f + 0.30f * frost) * 215f);
+                bodyFillPaint.setColor(dark
+                        ? Color.argb(alpha, 18, 21, 26)
+                        : Color.argb(alpha, 244, 247, 251));
+                canvas.drawRect(surfaceRect, bodyFillPaint);
+            } else {
+                bodyFillPaint.setShader(null);
+                bodyFillPaint.setColor(LiquidGlassDock.computeDockWashColor(dark, frost));
+                canvas.drawRect(surfaceRect, bodyFillPaint);
+            }
+            canvas.restoreToCount(clipSave);
+
+            // 3. Matching specular outer rim (matches user's dock rim brightness slider)
+            if (rim > 0.005f) {
+                ensureRimShader(bounds, rim);
+                canvas.drawRoundRect(surfaceRect, radius, radius, rimStrokePaint);
+            }
+        }
+
+        private void ensureRimShader(Rect bounds, float rim) {
+            int w = bounds.width();
+            int h = bounds.height();
+            if (w == lastRimW && h == lastRimH && Math.abs(rim - lastRimVal) < 0.001f) {
+                return;
+            }
+            lastRimW = w;
+            lastRimH = h;
+            lastRimVal = rim;
+
+            int topRim = Color.argb(Math.round(rim * 255f), 255, 255, 255);
+            int midRim = Color.argb(Math.round(rim * 0.28f * 255f), 255, 255, 255);
+            int botRim = Color.argb(Math.round(rim * 0.62f * 255f), 255, 255, 255);
+            rimStrokePaint.setShader(new LinearGradient(
+                    0f, bounds.top, 0f, bounds.bottom,
+                    new int[]{topRim, midRim, botRim},
+                    new float[]{0f, 0.48f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
         }
 
         @Override
         public void setAlpha(int alpha) {
-            fillPaint.setAlpha(alpha);
-            sheenPaint.setAlpha(alpha);
-            rimPaint.setAlpha(alpha);
-            innerBevelPaint.setAlpha(alpha);
+            bodyFillPaint.setAlpha(alpha);
+            rimStrokePaint.setAlpha(alpha);
+            invalidateSelf();
         }
 
         @Override
-        public void setColorFilter(@Nullable android.graphics.ColorFilter colorFilter) {
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {
+            bodyFillPaint.setColorFilter(colorFilter);
+            invalidateSelf();
         }
 
         @Override
@@ -983,13 +1223,172 @@ public final class RefreshPullGuard {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static final class Api29SurfaceGlassBridge {
+        private final float density;
+        private final RenderNode backdropNode = new RenderNode("JellyGlassSurfaceBackdrop");
+        private final RenderNode glassNode = new RenderNode("JellyGlassSurfaceOut");
+        private final int[] targetLoc = new int[2];
+        private final int[] rootLoc = new int[2];
+        private final Matrix matrixCache = new Matrix();
+
+        @Nullable
+        private final Object shaderBridge = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? new Api33SurfaceShaderBridge()
+                : null;
+
+        Api29SurfaceGlassBridge(float density) {
+            this.density = density;
+        }
+
+        boolean drawGlass(
+                Canvas canvas,
+                @Nullable Activity activity,
+                View targetView,
+                @Nullable View skipView,
+                Rect bounds,
+                float radiusPx,
+                float frost,
+                float rim,
+                boolean darkMode
+        ) {
+            int w = bounds.width();
+            int h = bounds.height();
+            if (w <= 1 || h <= 1) return false;
+
+            ViewGroup contentRoot = findOverlayHost(activity, targetView);
+            if (contentRoot == null) return false;
+
+            int pad = Math.round(18f * density);
+            int capW = w + pad * 2;
+            int capH = h + pad * 2;
+
+            targetView.getLocationInWindow(targetLoc);
+            contentRoot.getLocationInWindow(rootLoc);
+            int capWinX = targetLoc[0] + bounds.left - pad;
+            int capWinY = targetLoc[1] + bounds.top - pad;
+            int baseDx = rootLoc[0] - capWinX;
+            int baseDy = rootLoc[1] - capWinY;
+
+            backdropNode.setPosition(0, 0, capW, capH);
+            Canvas rc = backdropNode.beginRecording(capW, capH);
+            try {
+                if (contentRoot.getBackground() != null) {
+                    rc.save();
+                    rc.translate(baseDx, baseDy);
+                    contentRoot.getBackground().draw(rc);
+                    rc.restore();
+                }
+
+                int gradientId = LiquidGlassDock.getGradientViewId();
+                int shadowId = LiquidGlassDock.getShadowViewId();
+                int childCount = contentRoot.getChildCount();
+                for (int i = 0; i < childCount; i++) {
+                    View child = contentRoot.getChildAt(i);
+                    if (child == null || child == skipView || child == targetView) continue;
+                    if (child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0.01f) continue;
+                    Object tag = child.getTag();
+                    if (UNDO_BUTTON_TAG.equals(tag) || REELS_OVERLAY_TAG.equals(tag)) continue;
+                    int cid = child.getId();
+                    if ((gradientId != 0 && cid == gradientId)
+                            || (shadowId != 0 && cid == shadowId)) {
+                        continue;
+                    }
+                    rc.save();
+                    rc.translate(
+                            baseDx + child.getLeft() - contentRoot.getScrollX(),
+                            baseDy + child.getTop() - contentRoot.getScrollY()
+                    );
+                    Matrix m = child.getMatrix();
+                    if (!m.isIdentity()) {
+                        matrixCache.set(m);
+                        rc.concat(matrixCache);
+                    }
+                    rc.clipRect(0, 0, child.getWidth(), child.getHeight());
+                    child.draw(rc);
+                    rc.restore();
+                }
+            } catch (Throwable ignored) {
+                return false;
+            } finally {
+                backdropNode.endRecording();
+            }
+
+            glassNode.setPosition(0, 0, w, h);
+            Canvas gc = glassNode.beginRecording(w, h);
+            try {
+                gc.translate(-pad, -pad);
+                gc.drawRenderNode(backdropNode);
+            } finally {
+                glassNode.endRecording();
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && shaderBridge instanceof Api33SurfaceShaderBridge) {
+                RenderEffect effect = ((Api33SurfaceShaderBridge) shaderBridge).createEffect(
+                        w, h, radiusPx, frost, rim, darkMode
+                );
+                if (effect != null) {
+                    glassNode.setRenderEffect(effect);
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                float blurPx = 4f + 22f * frost;
+                glassNode.setRenderEffect(Api31SurfaceBlurBridge.createBlur(blurPx));
+            }
+
+            int save = canvas.save();
+            canvas.translate(bounds.left, bounds.top);
+            canvas.drawRenderNode(glassNode);
+            canvas.restoreToCount(save);
+            return true;
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
-    private static final class Api31WindowBlurBridge {
-        static void applyBlurBehind(Window window, int radiusPx) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            WindowManager.LayoutParams attrs = window.getAttributes();
-            attrs.setBlurBehindRadius(radiusPx);
-            window.setAttributes(attrs);
+    private static final class Api31SurfaceBlurBridge {
+        static RenderEffect createBlur(float radiusPx) {
+            return RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private static final class Api33SurfaceShaderBridge {
+        @Nullable
+        private final RuntimeShader shader = compile();
+
+        @Nullable
+        private static RuntimeShader compile() {
+            try {
+                return new RuntimeShader(LiquidGlassDock.LIQUID_GLASS_REFRACTION_AGSL);
+            } catch (Throwable t) {
+                Logger.printException(() -> "RefreshPullGuard: failed compiling AGSL shader", t);
+                return null;
+            }
+        }
+
+        @Nullable
+        RenderEffect createEffect(
+                int width,
+                int height,
+                float radiusPx,
+                float frost,
+                float rim,
+                boolean darkMode
+        ) {
+            if (shader == null) return null;
+            shader.setFloatUniform("uSize", (float) width, (float) height);
+            shader.setFloatUniform("uRadius", radiusPx);
+            shader.setFloatUniform("uAccent", 1f, 1f, 1f, 1f);
+            shader.setFloatUniform("uExpand", 0f);
+            shader.setFloatUniform("uFrost", Math.max(0f, Math.min(1f, frost)));
+            shader.setFloatUniform("uRim", Math.max(0f, Math.min(1f, rim)));
+            shader.setFloatUniform("uFlat", 0f);
+            if (darkMode) {
+                shader.setFloatUniform("uInk", 1f, 1f, 1f, 1f);
+            } else {
+                shader.setFloatUniform("uInk", 0.12f, 0.15f, 0.21f, 1f);
+            }
+            return RenderEffect.createRuntimeShaderEffect(shader, "contents");
         }
     }
 
@@ -1001,8 +1400,8 @@ public final class RefreshPullGuard {
         testBridge = bridge;
     }
 
-    static void setResourceIdsForTest(int actionBarRightId, int clipsTabId, int rootClipsLayoutId) {
-        cachedActionBarRightId = actionBarRightId;
+    static void setResourceIdsForTest(int feedTabId, int clipsTabId, int rootClipsLayoutId) {
+        cachedFeedTabId = feedTabId;
         cachedClipsTabId = clipsTabId;
         cachedRootClipsLayoutId = rootClipsLayoutId;
     }
@@ -1017,22 +1416,29 @@ public final class RefreshPullGuard {
     }
 
     @Nullable
-    static Dialog getActiveReelsDialogForTest() {
-        return activeReelsDialogRef != null ? activeReelsDialogRef.get() : null;
+    static ViewGroup getActiveReelsOverlayForTest() {
+        return activeReelsOverlayRef != null ? activeReelsOverlayRef.get() : null;
+    }
+
+    @Nullable
+    static View getActiveReelsCardForTest() {
+        return activeReelsCardRef != null ? activeReelsCardRef.get() : null;
     }
 
     static void resetForTest() {
         cancelPendingHomeRefresh(false);
-        Dialog d = getActiveReelsDialogForTest();
-        if (d != null && d.isShowing()) {
-            d.dismiss();
+        ViewGroup overlay = getActiveReelsOverlayForTest();
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) overlay.getParent()).removeView(overlay);
         }
-        activeReelsDialogRef = null;
+        activeReelsOverlayRef = null;
+        activeReelsCardRef = null;
+        dismissingReelsOverlay = false;
         clearTabTouchState();
         dispatchingSynthetic = false;
-        bypassingReelsTabGuard = false;
+        bypassingTabGuard = false;
         testBridge = null;
-        cachedActionBarRightId = -1;
+        cachedFeedTabId = -1;
         cachedClipsTabId = -1;
         cachedRootClipsLayoutId = -1;
     }

@@ -258,13 +258,11 @@ public class LiquidGlassDockTest {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         LiquidGlassDock.onFloatingTabBarStyled(null, tabBar);
 
-        // Turning off the Reels lift setting restores stock dims
+        // Reels lift is always active even if the legacy pref key is false
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, false);
-        assertEquals(0L, LiquidGlassDock.adjustReelsOverlayBottomDimen(0L));
-        assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
-        assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
-        // Hiding the dock restores stock dims even with setting enabled
+        // Hiding the dock restores stock dims
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
         tabBar.setVisibility(View.GONE);
         assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));

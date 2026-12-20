@@ -137,7 +137,7 @@ public final class LiquidGlassDock {
     /**
      * Ported from NexText's PitchBlackChrome.kt (`LIQUID_GLASS_REFRACTION_AGSL`).
      */
-    static final String LIQUID_GLASS_REFRACTION_AGSL = ""
+    public static final String LIQUID_GLASS_REFRACTION_AGSL = ""
             + "uniform shader contents;\n"
             + "uniform float2 uSize;\n"
             + "uniform float uRadius;\n"
@@ -342,6 +342,70 @@ public final class LiquidGlassDock {
         if (controller != null) {
             controller.doFrame(frameTimeNanos);
         }
+    }
+
+    public static int getGradientViewId() {
+        return resolveGradientId();
+    }
+
+    public static int getShadowViewId() {
+        return resolveShadowId();
+    }
+
+    public static int computeDockWashColor(boolean darkMode, float frost) {
+        float clampedFrost = clamp(frost, 0f, 1f);
+        float wash = darkMode ? (0.06f + 0.16f * clampedFrost) : (0.08f + 0.18f * clampedFrost);
+        int washAlpha = Math.round(clamp(wash, 0f, 0.85f) * 255f);
+        return darkMode
+                ? Color.argb(washAlpha, 16, 19, 24)
+                : Color.argb(washAlpha, 244, 247, 252);
+    }
+
+    public static boolean getDockBoundsInWindow(@Nullable Activity activity, @NonNull Rect outBounds) {
+        View tabBar = lastTabBarRef != null ? lastTabBarRef.get() : null;
+        if ((tabBar == null || !tabBar.isAttachedToWindow()) && activity != null) {
+            int tabBarId = resolveTabBarId();
+            if (tabBarId != 0) {
+                tabBar = activity.findViewById(tabBarId);
+            }
+        }
+        if (tabBar == null || tabBar.getVisibility() != View.VISIBLE
+                || tabBar.getWidth() <= 0 || tabBar.getHeight() <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        tabBar.getLocationInWindow(loc);
+        DockController controller = CONTROLLERS.get(tabBar);
+        if (controller != null && !controller.drawable.getBounds().isEmpty()) {
+            Rect b = controller.drawable.getBounds();
+            outBounds.set(loc[0] + b.left, loc[1] + b.top, loc[0] + b.right, loc[1] + b.bottom);
+            return true;
+        }
+        outBounds.set(loc[0], loc[1], loc[0] + tabBar.getWidth(), loc[1] + tabBar.getHeight());
+        return true;
+    }
+
+    public static int getDockTopFromBottomPx(@Nullable Activity activity) {
+        if (activity != null) {
+            View content = activity.findViewById(android.R.id.content);
+            Rect dockRect = new Rect();
+            if (content != null && content.getHeight() > 0 && getDockBoundsInWindow(activity, dockRect)) {
+                int[] contentLoc = new int[2];
+                content.getLocationInWindow(contentLoc);
+                int contentBottom = contentLoc[1] + content.getHeight();
+                int lift = contentBottom - dockRect.top;
+                if (lift > 0) {
+                    return lift;
+                }
+            }
+        }
+        if (lastDockLiftFromBottomPx > 0) {
+            return lastDockLiftFromBottomPx;
+        }
+        float density = activity != null
+                ? activity.getResources().getDisplayMetrics().density
+                : lastDensity;
+        return Math.round(88f * Math.max(1f, density));
     }
 
     public static void setNativeTabBarVisibility(@Nullable Activity activity, int visibility) {

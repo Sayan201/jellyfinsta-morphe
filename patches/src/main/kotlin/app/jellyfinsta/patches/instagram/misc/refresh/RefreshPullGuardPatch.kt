@@ -227,7 +227,7 @@ private fun ClassDef.findSwipeRefreshField(listenerInterface: String): FieldRefe
 val refreshPullGuardPatch =
     patch(
         name = "Reset refresh pull",
-        description = "Adds a 5-second undo button on Home pull-to-refresh and a Liquid Glass confirmation popup on Reels pull-to-refresh or tab re-tap",
+        description = "Prevents accidental refreshes on Home (off by default, Liquid Glass undo droplet above dock with 3-15s timer) and Reels (Liquid Glass confirm menu above dock)",
         default = true,
     ) {
         compatibleWith(COMPATIBILITY_INSTAGRAM)
