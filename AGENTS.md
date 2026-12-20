@@ -59,3 +59,7 @@ export GITHUB_ACTOR=<user> GITHUB_TOKEN=<token-with-read:packages>
 - **CI**:
   - `.github/workflows/build_pull_request.yml`: PRs to `main`/`dev` (+ `workflow_dispatch`) — runs `clean`, `checkStringResources`, unit tests, `buildAndroid`, `generatePatchesList`, uploads `.mpp` + `patches-list.json`.
   - `.github/workflows/release.yml`: pushes to `main` (+ `workflow_dispatch`) — runs `semantic-release`, GPG-signs `.mpp`, attests provenance, commits metadata back with `[skip ci]`, and backmerges `main` → `dev`.
+
+## Maintenance Rule (Required)
+
+- **Always keep `AGENTS.md` up to date**: Any modification to this repo — including `dev` branch changes and `-dev` prereleases, target Instagram version bumps, patch/extension additions, dependency changes, or CI/release edits — MUST update this file in the same commit with the latest verified info. Keep it compact and token-efficient.
