@@ -8,8 +8,6 @@ package app.jellyfinsta.extension.instagram.patches.refresh;
 
 import static app.jellyfinsta.extension.instagram.utils.IgStr.str;
 
-import android.animation.AnimatorSet;
-import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
@@ -48,7 +46,6 @@ import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -58,7 +55,12 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import app.jellyfinsta.extension.instagram.patches.navigation.LiquidGlassDock;
 import app.jellyfinsta.extension.instagram.utils.Pref;
@@ -85,6 +87,8 @@ public final class RefreshPullGuard {
     private static final String CLIPS_SWIPE_REFRESH_CLASS = "ClipsSwipeRefreshLayout";
     private static final String UNDO_BUTTON_TAG = "jellyfinsta_home_refresh_undo_button";
     private static final String REELS_OVERLAY_TAG = "jellyfinsta_reels_refresh_overlay";
+    private static final int CARD_CORNER_RADIUS_DP = 28;
+    private static final int DOCK_POPUP_GAP_DP = 12;
 
     @Nullable
     private static volatile Handler cachedMainHandler;
@@ -112,7 +116,14 @@ public final class RefreshPullGuard {
     private static WeakReference<ViewGroup> activeReelsOverlayRef;
     @Nullable
     private static WeakReference<View> activeReelsCardRef;
+    @Nullable
+    private static ValueAnimator activeReelsSpringAnimator;
     private static boolean dismissingReelsOverlay;
+
+    // Captured real listeners for reliable Reels refresh trigger from tab re-tap popup
+    private static final WeakHashMap<View, Object> SWIPE_LISTENERS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Method> SWIPE_ON_REFRESH_METHODS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Object> REFRESHABLE_LISTENERS = new WeakHashMap<>();
 
     // Tab re-tap tracking state (single main-thread touch stream)
     private static boolean tabDownWasSelectedReels;
@@ -193,6 +204,140 @@ public final class RefreshPullGuard {
         }
     }
 
+    /**
+     * Records a RefreshableNestedScrollingParent listener at setListener(...) so Reels tab
+     * re-tap confirmation can trigger a full feed refresh directly.
+     */
+    public static void recordRefreshableListener(@Nullable View refreshView, @Nullable Object listener) {
+        if (refreshView == null) return;
+        try {
+            if (listener == null) {
+                REFRESHABLE_LISTENERS.remove(refreshView);
+            } else {
+                REFRESHABLE_LISTENERS.put(refreshView, listener);
+            }
+        } catch (Throwable t) {
+            Logger.printException(() -> "RefreshPullGuard: recordRefreshableListener failed", t);
+        }
+    }
+
+    /**
+     * Wraps a SwipeRefreshLayout OnRefreshListener in a lightweight dynamic Proxy so every
+     * refresh trigger (onAnimationEnd, subclass overrides, lambdas) is intercepted and the
+     * real unwrapped listener is saved for Reels tab re-tap confirmation.
+     */
+    @Nullable
+    public static Object wrapSwipeRefreshListener(
+            @Nullable View refreshView,
+            @Nullable Object listener,
+            @Nullable Class<?> listenerInterface
+    ) {
+        if (refreshView == null || listener == null) {
+            if (refreshView != null) {
+                SWIPE_LISTENERS.remove(refreshView);
+                SWIPE_ON_REFRESH_METHODS.remove(refreshView);
+            }
+            return listener;
+        }
+        try {
+            if (isOurSwipeProxy(listener)) {
+                return listener;
+            }
+            SWIPE_LISTENERS.put(refreshView, listener);
+            if (listenerInterface == null || !listenerInterface.isInterface()) {
+                return listener;
+            }
+            Method onRefreshMethod = findZeroArgVoidMethod(listenerInterface);
+            if (onRefreshMethod != null) {
+                SWIPE_ON_REFRESH_METHODS.put(refreshView, onRefreshMethod);
+            }
+            ClassLoader loader = listenerInterface.getClassLoader();
+            if (loader == null) {
+                loader = listener.getClass().getClassLoader();
+            }
+            return Proxy.newProxyInstance(
+                    loader,
+                    new Class<?>[]{listenerInterface},
+                    new SwipeRefreshProxyHandler(refreshView, listener, onRefreshMethod)
+            );
+        } catch (Throwable t) {
+            Logger.printException(() -> "RefreshPullGuard: wrapSwipeRefreshListener failed", t);
+            return listener;
+        }
+    }
+
+    private static final class SwipeRefreshProxyHandler implements InvocationHandler {
+        private final WeakReference<View> viewRef;
+        private final Object realListener;
+        @Nullable
+        private final Method onRefreshMethod;
+
+        SwipeRefreshProxyHandler(View view, Object realListener, @Nullable Method onRefreshMethod) {
+            this.viewRef = new WeakReference<>(view);
+            this.realListener = realListener;
+            this.onRefreshMethod = onRefreshMethod;
+        }
+
+        @Override
+        @Nullable
+        public Object invoke(Object proxy, Method method, @Nullable Object[] args) throws Throwable {
+            String name = method.getName();
+            int argCount = args == null ? 0 : args.length;
+            if (argCount == 0 && "hashCode".equals(name)) {
+                return realListener.hashCode();
+            }
+            if (argCount == 0 && "toString".equals(name)) {
+                return realListener.toString();
+            }
+            if (argCount == 1 && "equals".equals(name)) {
+                Object other = unwrapSwipeProxy(args[0]);
+                return realListener == other || realListener.equals(other);
+            }
+            if (argCount == 0 && method.getReturnType() == Void.TYPE) {
+                View view = viewRef.get();
+                if (view != null && interceptSwipeRefreshPull(view, realListener, onRefreshMethod)) {
+                    return null;
+                }
+            }
+            return method.invoke(realListener, args);
+        }
+    }
+
+    private static boolean isOurSwipeProxy(@Nullable Object obj) {
+        if (obj == null) return false;
+        try {
+            return Proxy.isProxyClass(obj.getClass())
+                    && Proxy.getInvocationHandler(obj) instanceof SwipeRefreshProxyHandler;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private static Object unwrapSwipeProxy(@Nullable Object obj) {
+        if (obj == null) return null;
+        try {
+            if (Proxy.isProxyClass(obj.getClass())) {
+                InvocationHandler h = Proxy.getInvocationHandler(obj);
+                if (h instanceof SwipeRefreshProxyHandler) {
+                    return ((SwipeRefreshProxyHandler) h).realListener;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return obj;
+    }
+
+    @Nullable
+    private static Method findZeroArgVoidMethod(Class<?> iface) {
+        for (Method m : iface.getMethods()) {
+            if (m.getParameterTypes().length == 0 && m.getReturnType() == Void.TYPE) {
+                return m;
+            }
+        }
+        return null;
+    }
+
     // -------------------------------------------------------------------------
     // Hook entry points
     // -------------------------------------------------------------------------
@@ -208,6 +353,7 @@ public final class RefreshPullGuard {
 
             String sourceId = getRefreshSourceId(refreshView);
             if (isReelsRefresh(refreshView, sourceId)) {
+                REFRESHABLE_LISTENERS.put(refreshView, listener);
                 if (!Pref.reelsRefreshConfirm()) return false;
                 stopSpinnerAsync(refreshView);
                 Activity activity = unwrapActivity(refreshView.getContext());
@@ -248,8 +394,23 @@ public final class RefreshPullGuard {
      * Returns true if the immediate refresh call should be skipped.
      */
     public static boolean interceptSwipeRefreshPull(@Nullable View refreshView, @Nullable Object listener) {
+        return interceptSwipeRefreshPull(refreshView, listener, null);
+    }
+
+    private static boolean interceptSwipeRefreshPull(
+            @Nullable View refreshView,
+            @Nullable Object listener,
+            @Nullable Method onRefreshMethod
+    ) {
         try {
             if (refreshView == null || listener == null) return false;
+            // If this listener is already our proxy, let the proxy's InvocationHandler
+            // intercept once with the real unwrapped listener to avoid double-popups.
+            if (isOurSwipeProxy(listener)) return false;
+            SWIPE_LISTENERS.put(refreshView, listener);
+            if (onRefreshMethod != null) {
+                SWIPE_ON_REFRESH_METHODS.put(refreshView, onRefreshMethod);
+            }
             if (!Pref.refreshPullGuard() || !Pref.reelsRefreshConfirm()) return false;
             if (!isReelsSwipeRefreshView(refreshView)) return false;
 
@@ -258,15 +419,101 @@ public final class RefreshPullGuard {
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return false;
             }
+            final Method savedMethod = onRefreshMethod != null
+                    ? onRefreshMethod
+                    : SWIPE_ON_REFRESH_METHODS.get(refreshView);
             showReelsConfirmOverlay(activity, () -> {
                 setRefreshingSafe(refreshView, true);
-                invokeSwipeRefreshListener(listener);
+                invokeSwipeListenerDirect(listener, savedMethod);
             });
             return true;
         } catch (Throwable t) {
             Logger.printException(() -> "RefreshPullGuard: interceptSwipeRefreshPull failed", t);
             return false;
         }
+    }
+
+    private static void invokeSwipeListenerDirect(@NonNull Object realListener, @Nullable Method onRefreshMethod) {
+        if (testBridge != null) {
+            invokeSwipeRefreshListener(realListener);
+            return;
+        }
+        if (onRefreshMethod != null) {
+            try {
+                onRefreshMethod.setAccessible(true);
+                onRefreshMethod.invoke(realListener);
+                return;
+            } catch (Throwable t) {
+                Logger.printException(() -> "RefreshPullGuard: reflective swipe refresh failed", t);
+            }
+        }
+        invokeSwipeRefreshListener(realListener);
+    }
+
+    /**
+     * Triggers a full Reels feed refresh matching pull-to-refresh (shows spinner and invokes the
+     * active Reels refresh listener). Only falls back to tab re-tap replay if no Reels refresh
+     * view/listener has been observed.
+     */
+    static boolean triggerReelsRefresh(@Nullable Activity activity, @Nullable View fallbackTabView) {
+        View bestSwipe = findActiveReelsView(SWIPE_LISTENERS, true);
+        if (bestSwipe != null) {
+            Object realListener = SWIPE_LISTENERS.get(bestSwipe);
+            Method method = SWIPE_ON_REFRESH_METHODS.get(bestSwipe);
+            if (realListener != null) {
+                setRefreshingSafe(bestSwipe, true);
+                invokeSwipeListenerDirect(realListener, method);
+                return true;
+            }
+        }
+
+        View bestRefreshable = findActiveReelsView(REFRESHABLE_LISTENERS, false);
+        if (bestRefreshable != null) {
+            Object listener = REFRESHABLE_LISTENERS.get(bestRefreshable);
+            if (listener != null) {
+                setRefreshingSafe(bestRefreshable, true);
+                invokeRefreshableListener(listener);
+                return true;
+            }
+        }
+
+        if (fallbackTabView != null && fallbackTabView.isAttachedToWindow()) {
+            replayTabTap(fallbackTabView);
+        }
+        return false;
+    }
+
+    @Nullable
+    private static View findActiveReelsView(WeakHashMap<View, Object> map, boolean isSwipe) {
+        View best = null;
+        int bestScore = -1;
+        for (Map.Entry<View, Object> entry : map.entrySet()) {
+            View v = entry.getKey();
+            Object listener = entry.getValue();
+            if (v == null || listener == null || !v.isAttachedToWindow()) continue;
+            boolean isReels = isSwipe
+                    ? isReelsSwipeRefreshView(v)
+                    : isReelsRefresh(v, getRefreshSourceId(v));
+            if (!isReels) continue;
+            int score = 1;
+            if (v.isShown()) {
+                score += 10;
+            }
+            if (v.getWidth() > 0 && v.getHeight() > 0) {
+                Rect r = new Rect();
+                if (v.getGlobalVisibleRect(r) && r.width() > 0 && r.height() > 0) {
+                    score += 100;
+                }
+            }
+            if (isInsideRootClipsLayout(v) || containsRootClipsLayout(v)) {
+                score += 20;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = v;
+            }
+        }
+        return best;
     }
 
     /**
@@ -340,9 +587,7 @@ public final class RefreshPullGuard {
                     if (isReelsMatch) {
                         showReelsConfirmOverlay(activity, () -> {
                             View target = viewRef.get();
-                            if (target != null && target.isAttachedToWindow()) {
-                                replayTabTap(target);
-                            }
+                            triggerReelsRefresh(activity, target);
                         });
                     } else {
                         scheduleHomeUndo(view, () -> {
@@ -555,8 +800,9 @@ public final class RefreshPullGuard {
 
         boolean dark = isNightMode(activity);
         float density = activity.getResources().getDisplayMetrics().density;
-        int gapPx = Math.round(12f * density);
+        int gapPx = dp(activity, DOCK_POPUP_GAP_DP);
         int dockTopFromBottom = LiquidGlassDock.getDockTopFromBottomPx(activity);
+        int targetRadiusPx = dp(activity, CARD_CORNER_RADIUS_DP);
 
         // Full-bounds transparent overlay (NO dim blur, NO WindowManager blur-behind!)
         FrameLayout overlay = new FrameLayout(activity);
@@ -565,6 +811,39 @@ public final class RefreshPullGuard {
         overlay.setClickable(true);
         overlay.setFocusable(true);
         overlay.setFocusableInTouchMode(true);
+        overlay.setClipChildren(false);
+        overlay.setClipToPadding(false);
+
+        // Match popup width (length) exactly to the bottom capsule dock
+        Rect dockBounds = new Rect();
+        int widthPx;
+        float horizontalOffsetPx = 0f;
+        if (host.getWidth() > 0 && LiquidGlassDock.getDockBoundsInWindow(activity, dockBounds)
+                && dockBounds.width() > dp(activity, 180)) {
+            int[] hostLoc = new int[2];
+            host.getLocationInWindow(hostLoc);
+            widthPx = dockBounds.width();
+            int hostCenterX = hostLoc[0] + host.getWidth() / 2;
+            horizontalOffsetPx = dockBounds.centerX() - hostCenterX;
+        } else {
+            int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+            int fallbackMaxW = Math.max(dp(activity, 240), screenW - dp(activity, 28));
+            float dockRatio = Math.max(0.75f, Math.min(1f, Pref.liquidGlassDockMaxWidthPercent() / 100f));
+            widthPx = Math.round(fallbackMaxW * dockRatio);
+        }
+
+        // Liquid neck tether bridging the capsule dock top edge and the emerging card
+        // during the opening stretch-and-snap phase (inspired by droplet leave-tap physics).
+        DropletNeckView neckView = new DropletNeckView(activity, dark);
+        FrameLayout.LayoutParams neckLp = new FrameLayout.LayoutParams(
+                widthPx,
+                dp(activity, 72),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        neckLp.bottomMargin = Math.max(0, dockTopFromBottom - dp(activity, 10));
+        neckView.setTranslationX(horizontalOffsetPx);
+        neckView.setVisibility(View.INVISIBLE);
+        overlay.addView(neckView, neckLp);
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -572,27 +851,38 @@ public final class RefreshPullGuard {
         int hPad = dp(activity, 20);
         int vPad = dp(activity, 18);
         card.setPadding(hPad, vPad, hPad, dp(activity, 16));
-        card.setElevation(Math.round(10f * density));
+        card.setElevation(Math.round(12f * density));
         LiquidGlassSurfaceDrawable cardGlass = new LiquidGlassSurfaceDrawable(
                 activity,
                 card,
                 overlay,
                 dark,
-                dp(activity, 28)
+                targetRadiusPx,
+                true
         );
         card.setBackground(cardGlass);
         card.setClickable(true);
 
-        int primaryText = dark ? Color.WHITE : 0xFF111114;
-        int secondaryText = dark ? 0xCCFFFFFF : 0xB3111114;
+        // Separate inner container so text/buttons stagger cleanly without jelly distortion
+        LinearLayout contentContainer = new LinearLayout(activity);
+        contentContainer.setOrientation(LinearLayout.VERTICAL);
+        contentContainer.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.addView(contentContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        int primaryText = dark ? Color.WHITE : 0xFF0F1115;
+        int secondaryText = dark ? 0xE0FFFFFF : 0xD91B1F27;
 
         TextView titleView = new TextView(activity);
         titleView.setText(safeStr("jellyfinsta_reels_refresh_title", "Refresh Reels?"));
         titleView.setTextColor(primaryText);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        titleView.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleView.setGravity(Gravity.CENTER);
-        card.addView(titleView);
+        titleView.setIncludeFontPadding(false);
+        contentContainer.addView(titleView);
 
         TextView messageView = new TextView(activity);
         messageView.setText(safeStr(
@@ -600,14 +890,16 @@ public final class RefreshPullGuard {
                 "Reload your Reels feed and lose your current position?"
         ));
         messageView.setTextColor(secondaryText);
-        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.25f);
+        messageView.setTypeface(Typeface.DEFAULT);
+        messageView.setLineSpacing(0f, 1.15f);
         messageView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
         msgLp.topMargin = dp(activity, 6);
-        card.addView(messageView, msgLp);
+        contentContainer.addView(messageView, msgLp);
 
         LinearLayout buttonsRow = new LinearLayout(activity);
         buttonsRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -621,29 +913,27 @@ public final class RefreshPullGuard {
         TextView cancelBtn = createGlassPillButton(
                 activity,
                 safeStr("jellyfinsta_cancel", "Cancel"),
-                dark ? 0x22FFFFFF : 0x160F172A,
-                dark ? 0x38FFFFFF : 0x240F172A,
+                dark ? 0x2EFFFFFF : 0x1A0F172A,
+                dark ? 0x4AFFFFFF : 0x2A0F172A,
                 primaryText
         );
         TextView refreshBtn = createGlassPillButton(
                 activity,
                 safeStr("jellyfinsta_reels_refresh_action", "Refresh"),
-                dark ? 0xE6FFFFFF : 0xE6111114,
+                dark ? 0xF5FFFFFF : 0xF5111114,
                 dark ? 0xFFFFFFFF : 0xFF111114,
-                dark ? 0xFF111114 : Color.WHITE
+                dark ? 0xFF0E1014 : Color.WHITE
         );
 
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, dp(activity, 42), 1f);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, dp(activity, 43), 1f);
         cancelLp.setMarginEnd(dp(activity, 6));
-        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(activity, 42), 1f);
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(activity, 43), 1f);
         refreshLp.setMarginStart(dp(activity, 6));
 
         buttonsRow.addView(cancelBtn, cancelLp);
         buttonsRow.addView(refreshBtn, refreshLp);
-        card.addView(buttonsRow, rowLp);
+        contentContainer.addView(buttonsRow, rowLp);
 
-        int widthPx = Math.min(dp(activity, 296),
-                Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.82f));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 widthPx,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -652,7 +942,17 @@ public final class RefreshPullGuard {
         cardLp.bottomMargin = dockTopFromBottom + gapPx;
         overlay.addView(card, cardLp);
 
-        // Live backdrop invalidation while video plays behind the glass card
+        // Pre-measure card so pivotY sits at the exact bottom edge on frame 0
+        card.measure(
+                View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        );
+        int measuredHeight = Math.max(dp(activity, 120), card.getMeasuredHeight());
+        card.setPivotX(widthPx * 0.5f);
+        card.setPivotY(measuredHeight);
+        card.setTranslationX(horizontalOffsetPx);
+
+        // Live backdrop invalidation while video plays behind the frosted glass card
         final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
             if (card.isAttachedToWindow()) {
                 card.invalidate();
@@ -661,7 +961,9 @@ public final class RefreshPullGuard {
         };
         host.getViewTreeObserver().addOnPreDrawListener(preDrawListener);
 
-        final Runnable cleanupAndDismiss = () -> dismissReelsOverlay(host, overlay, card, preDrawListener);
+        final Runnable cleanupAndDismiss = () -> dismissReelsOverlay(
+                host, overlay, card, contentContainer, neckView, preDrawListener
+        );
 
         overlay.setOnClickListener(v -> cleanupAndDismiss.run());
         cancelBtn.setOnClickListener(v -> {
@@ -670,7 +972,7 @@ public final class RefreshPullGuard {
         });
         refreshBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            dismissReelsOverlay(host, overlay, card, preDrawListener);
+            dismissReelsOverlay(host, overlay, card, contentContainer, neckView, preDrawListener);
             onConfirm.run();
         });
         overlay.setOnKeyListener((v, keyCode, event) -> {
@@ -681,12 +983,17 @@ public final class RefreshPullGuard {
             return false;
         });
 
-        float approxTravelPx = gapPx + dp(activity, 86);
+        float startTranslationY = gapPx + measuredHeight * 0.24f;
         card.setAlpha(0f);
-        card.setTranslationY(approxTravelPx);
-        card.setScaleX(0.32f);
-        card.setScaleY(0.46f);
-        card.setPivotX(widthPx * 0.5f);
+        card.setTranslationY(startTranslationY);
+        card.setScaleX(0.30f);
+        card.setScaleY(0.40f);
+        cardGlass.setDynamicRadiusPx(measuredHeight * 0.5f);
+
+        contentContainer.setAlpha(0f);
+        contentContainer.setTranslationY(dp(activity, 10));
+        contentContainer.setScaleX(0.94f);
+        contentContainer.setScaleY(0.94f);
 
         dismissingReelsOverlay = false;
         activeReelsOverlayRef = new WeakReference<>(overlay);
@@ -698,66 +1005,203 @@ public final class RefreshPullGuard {
         ));
         overlay.requestFocus();
 
-        card.post(() -> {
-            int h = card.getHeight();
-            if (h > 0) {
-                card.setPivotY(h);
-            }
-        });
-        animateDropletPopIn(card, approxTravelPx, 330L, 1.32f);
+        animateJellyUnfoldFromDock(
+                card,
+                cardGlass,
+                contentContainer,
+                neckView,
+                startTranslationY,
+                targetRadiusPx,
+                measuredHeight,
+                gapPx,
+                density
+        );
     }
 
     private static void dismissReelsOverlay(
             ViewGroup host,
             ViewGroup overlay,
             View card,
+            View contentContainer,
+            View neckView,
             ViewTreeObserver.OnPreDrawListener preDrawListener
     ) {
         if (dismissingReelsOverlay) return;
         dismissingReelsOverlay = true;
+        if (activeReelsSpringAnimator != null) {
+            activeReelsSpringAnimator.cancel();
+            activeReelsSpringAnimator = null;
+        }
         try {
             host.getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
         } catch (Throwable ignored) {
         }
-        float travelPx = Math.max(dp(overlay.getContext(), 76), card.getHeight() * 0.45f);
+        neckView.setVisibility(View.INVISIBLE);
+        contentContainer.animate().cancel();
+        contentContainer.animate()
+                .alpha(0f)
+                .translationY(dp(overlay.getContext(), 6))
+                .setDuration(90L)
+                .start();
+
+        float travelPx = Math.max(dp(overlay.getContext(), 48), card.getHeight() * 0.34f);
         card.animate().cancel();
-        animateDropletAbsorbOut(card, travelPx, 190L, () -> {
-            if (overlay.getParent() == host) {
-                host.removeView(overlay);
-            }
-            if (activeReelsOverlayRef != null && activeReelsOverlayRef.get() == overlay) {
-                activeReelsOverlayRef = null;
-                activeReelsCardRef = null;
-            }
-            dismissingReelsOverlay = false;
-        });
+        card.animate()
+                .translationY(travelPx)
+                .scaleX(0.40f)
+                .scaleY(0.36f)
+                .alpha(0f)
+                .setDuration(185L)
+                .setInterpolator(new AccelerateInterpolator(1.35f))
+                .withEndAction(() -> {
+                    if (overlay.getParent() == host) {
+                        host.removeView(overlay);
+                    }
+                    if (activeReelsOverlayRef != null && activeReelsOverlayRef.get() == overlay) {
+                        activeReelsOverlayRef = null;
+                        activeReelsCardRef = null;
+                    }
+                    dismissingReelsOverlay = false;
+                })
+                .start();
     }
 
     // -------------------------------------------------------------------------
-    // Droplet bounce animations (matching Instagram's pull-to-refresh rhythm)
+    // Jelly / liquid-drop unfold physics (inspired by select/dropdown/popover)
     // -------------------------------------------------------------------------
 
+    /**
+     * Exact normalized step response of an underdamped harmonic oscillator:
+     * starts at 0, overshoots past 1.0, and settles cleanly like jelly on a plate.
+     */
+    private static float springResponse(float elapsedSec, float omega, float zeta) {
+        if (elapsedSec <= 0f) return 0f;
+        float clampedZeta = Math.max(0.15f, Math.min(0.99f, zeta));
+        float omegaD = omega * (float) Math.sqrt(1.0 - clampedZeta * clampedZeta);
+        float decay = (float) Math.exp(-clampedZeta * omega * elapsedSec);
+        float cos = (float) Math.cos(omegaD * elapsedSec);
+        float sin = (float) Math.sin(omegaD * elapsedSec);
+        return 1f - decay * (cos + (clampedZeta * omega / omegaD) * sin);
+    }
+
+    private static void animateJellyUnfoldFromDock(
+            View card,
+            LiquidGlassSurfaceDrawable cardGlass,
+            View contentContainer,
+            DropletNeckView neckView,
+            float startTranslationY,
+            float targetRadiusPx,
+            int cardHeightPx,
+            int gapPx,
+            float density
+    ) {
+        if (activeReelsSpringAnimator != null) {
+            activeReelsSpringAnimator.cancel();
+            activeReelsSpringAnimator = null;
+        }
+        final float startScaleX = 0.30f;
+        final float startScaleY = 0.40f;
+        final float pillRadiusPx = cardHeightPx * 0.5f;
+        final long durationMs = 540L;
+        final float durationSec = durationMs / 1000f;
+
+        neckView.setVisibility(View.VISIBLE);
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(durationMs);
+        animator.setInterpolator(null); // linear time fed into true spring equations
+        animator.addUpdateListener(anim -> {
+            float fraction = (float) anim.getAnimatedValue();
+            float t = fraction * durationSec;
+
+            // Asymmetric two-axis spring: height unfolds slightly faster so small drop pulls round,
+            // width follows behind and lands past target width, then both settle like jelly.
+            float pY = springResponse(t, 21.5f, 0.55f);
+            float pX = springResponse(t, 17.5f, 0.60f);
+            float pLift = springResponse(t, 19.0f, 0.57f);
+
+            float sx = startScaleX + (1f - startScaleX) * pX;
+            float sy = startScaleY + (1f - startScaleY) * pY;
+            float ty = startTranslationY * (1f - pLift);
+            float alpha = Math.min(1f, fraction / 0.16f);
+
+            // Morph corner radius from round droplet pill -> target rounded card
+            float radiusProgress = Math.max(0f, Math.min(1f, pX));
+            float dynamicRadius = pillRadiusPx + (targetRadiusPx - pillRadiusPx) * radiusProgress;
+
+            card.setScaleX(sx);
+            card.setScaleY(sy);
+            card.setTranslationY(ty);
+            card.setAlpha(alpha);
+            cardGlass.setDynamicRadiusPx(dynamicRadius);
+
+            // Liquid neck stretches out, thins at the waist, then snaps cleanly around 38% of total time
+            float neckPhase = fraction / 0.38f;
+            if (neckPhase >= 1f) {
+                neckView.setProgress(0f, 0f, 0f);
+                if (neckView.getVisibility() != View.GONE) {
+                    neckView.setVisibility(View.GONE);
+                }
+            } else {
+                float cardCurrentWidth = card.getWidth() * sx;
+                float cardBottomOffsetFromDockTop = gapPx - ty;
+                neckView.setProgress(neckPhase, cardCurrentWidth, cardBottomOffsetFromDockTop);
+            }
+
+            if (fraction >= 0.999f) {
+                card.setScaleX(1f);
+                card.setScaleY(1f);
+                card.setTranslationY(0f);
+                card.setAlpha(1f);
+                cardGlass.setDynamicRadiusPx(-1f);
+                neckView.setVisibility(View.GONE);
+                activeReelsSpringAnimator = null;
+            }
+        });
+        activeReelsSpringAnimator = animator;
+        animator.start();
+
+        // Staggered typography/button reveal so content resolves crisply inside the unfolding glass
+        contentContainer.animate().cancel();
+        contentContainer.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(55L)
+                .setDuration(235L)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
+    }
+
     private static void animateDropletPopIn(View target, float startTranslationY, long durationMs, float tension) {
+        final float startScaleX = target.getScaleX();
+        final float startScaleY = target.getScaleY();
+        final float totalSec = Math.max(0.42f, (durationMs + 140L) / 1000f);
         target.setTranslationY(startTranslationY);
-        AnimatorSet set = new AnimatorSet();
 
-        ObjectAnimator moveY = ObjectAnimator.ofFloat(target, View.TRANSLATION_Y, startTranslationY, 0f);
-        moveY.setDuration(durationMs);
-        moveY.setInterpolator(new OvershootInterpolator(tension));
+        ValueAnimator spring = ValueAnimator.ofFloat(0f, 1f);
+        spring.setDuration(Math.round(totalSec * 1000f));
+        spring.setInterpolator(null);
+        spring.addUpdateListener(anim -> {
+            float f = (float) anim.getAnimatedValue();
+            float t = f * totalSec;
+            float pLift = springResponse(t, 19.5f, 0.56f);
+            float pY = springResponse(t, 22.0f, 0.53f);
+            float pX = springResponse(t, 18.0f, 0.59f);
 
-        ObjectAnimator scaleX = ObjectAnimator.ofFloat(target, View.SCALE_X, target.getScaleX(), 0.90f, 1.04f, 1f);
-        scaleX.setDuration(durationMs + 70L);
-        scaleX.setInterpolator(new DecelerateInterpolator(1.25f));
+            target.setTranslationY(startTranslationY * (1f - pLift));
+            target.setScaleX(startScaleX + (1f - startScaleX) * pX);
+            target.setScaleY(startScaleY + (1f - startScaleY) * pY);
+            target.setAlpha(Math.min(1f, f / 0.18f));
 
-        ObjectAnimator scaleY = ObjectAnimator.ofFloat(target, View.SCALE_Y, target.getScaleY(), 1.13f, 0.96f, 1f);
-        scaleY.setDuration(durationMs + 70L);
-        scaleY.setInterpolator(new DecelerateInterpolator(1.25f));
-
-        ObjectAnimator alpha = ObjectAnimator.ofFloat(target, View.ALPHA, 0f, 1f);
-        alpha.setDuration(130L);
-
-        set.playTogether(moveY, scaleX, scaleY, alpha);
-        set.start();
+            if (f >= 0.999f) {
+                target.setTranslationY(0f);
+                target.setScaleX(1f);
+                target.setScaleY(1f);
+                target.setAlpha(1f);
+            }
+        });
+        spring.start();
     }
 
     private static void animateDropletAbsorbOut(
@@ -777,6 +1221,97 @@ public final class RefreshPullGuard {
                 .start();
     }
 
+    /**
+     * Renders a sleek concave liquid bridge ("neck") connecting the bottom capsule dock top edge
+     * to the emerging card bottom edge, thinning to a pinch and snapping as the drop separates.
+     */
+    private static final class DropletNeckView extends View {
+        private final boolean dark;
+        private final float density;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path neckPath = new Path();
+        private float phase = 0f;
+        private float cardWidthPx = 0f;
+        private float bridgeHeightPx = 0f;
+
+        DropletNeckView(Context context, boolean dark) {
+            super(context);
+            this.dark = dark;
+            this.density = context.getResources().getDisplayMetrics().density;
+            this.fillPaint.setStyle(Paint.Style.FILL);
+            this.rimPaint.setStyle(Paint.Style.STROKE);
+            this.rimPaint.setStrokeWidth(Math.max(1f, 0.85f * density));
+        }
+
+        void setProgress(float phase, float cardWidthPx, float bridgeHeightPx) {
+            this.phase = Math.max(0f, Math.min(1f, phase));
+            this.cardWidthPx = cardWidthPx;
+            this.bridgeHeightPx = bridgeHeightPx;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            if (phase <= 0f || phase >= 1f || bridgeHeightPx <= 2f * density) return;
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+
+            float cx = w * 0.5f;
+            float dockOverlapPx = 10f * density;
+            float bottomY = h;
+            float topY = Math.max(0f, bottomY - dockOverlapPx - bridgeHeightPx - 8f * density);
+
+            // Neck thins strongly after 0.35 and snaps cleanly at 1.0
+            float thinFactor = phase < 0.35f
+                    ? (phase / 0.35f) * 0.25f
+                    : 0.25f + 0.75f * ((phase - 0.35f) / 0.65f);
+            float alphaCurve = 1f - (float) Math.pow(phase, 1.55);
+
+            float maxHalfBase = Math.min(w * 0.26f, Math.max(24f * density, cardWidthPx * 0.30f));
+            float baseHalf = maxHalfBase * (1f - 0.65f * thinFactor);
+            float topHalf = Math.min(cardWidthPx * 0.38f, baseHalf * 1.10f);
+            float waistHalf = Math.max(1.5f * density, baseHalf * (1f - 0.92f * thinFactor));
+            float midY = (topY + bottomY) * 0.5f;
+
+            neckPath.reset();
+            neckPath.moveTo(cx - topHalf, topY);
+            neckPath.cubicTo(
+                    cx - topHalf * 0.85f, topY + (midY - topY) * 0.55f,
+                    cx - waistHalf, midY - (midY - topY) * 0.15f,
+                    cx - waistHalf, midY
+            );
+            neckPath.cubicTo(
+                    cx - waistHalf, midY + (bottomY - midY) * 0.15f,
+                    cx - baseHalf * 0.9f, bottomY - (bottomY - midY) * 0.45f,
+                    cx - baseHalf, bottomY
+            );
+            neckPath.lineTo(cx + baseHalf, bottomY);
+            neckPath.cubicTo(
+                    cx + baseHalf * 0.9f, bottomY - (bottomY - midY) * 0.45f,
+                    cx + waistHalf, midY + (bottomY - midY) * 0.15f,
+                    cx + waistHalf, midY
+            );
+            neckPath.cubicTo(
+                    cx + waistHalf, midY - (midY - topY) * 0.15f,
+                    cx + topHalf * 0.85f, topY + (midY - topY) * 0.55f,
+                    cx + topHalf, topY
+            );
+            neckPath.close();
+
+            int fillAlpha = Math.round((dark ? 150f : 185f) * alphaCurve);
+            int rimAlpha = Math.round((dark ? 90f : 110f) * alphaCurve);
+            fillPaint.setColor(dark
+                    ? Color.argb(fillAlpha, 18, 21, 28)
+                    : Color.argb(fillAlpha, 245, 248, 252));
+            rimPaint.setColor(Color.argb(rimAlpha, 255, 255, 255));
+
+            canvas.drawPath(neckPath, fillPaint);
+            canvas.drawPath(neckPath, rimPaint);
+        }
+    }
+
     private static TextView createGlassPillButton(
             Context context,
             String text,
@@ -787,15 +1322,16 @@ public final class RefreshPullGuard {
         TextView btn = new TextView(context);
         btn.setText(text);
         btn.setTextColor(textColor);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        btn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.25f);
+        btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
         btn.setClickable(true);
         btn.setFocusable(true);
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(context, 21));
+        bg.setCornerRadius(dp(context, 22));
         bg.setColor(fillColor);
         bg.setStroke(Math.max(1, dp(context, 1)), strokeColor);
         btn.setBackground(bg);
@@ -816,12 +1352,12 @@ public final class RefreshPullGuard {
 
     static boolean isReelsRefresh(@Nullable View view, @Nullable String sourceId) {
         if (sourceId != null) {
-            String lower = sourceId.toLowerCase();
+            String lower = sourceId.toLowerCase(Locale.ROOT);
             if (lower.contains("clips") || lower.contains("reel")) {
                 return true;
             }
         }
-        return view != null && isInsideRootClipsLayout(view);
+        return view != null && isReelsSwipeRefreshView(view);
     }
 
     static boolean isReelsSwipeRefreshView(@Nullable View view) {
@@ -829,7 +1365,10 @@ public final class RefreshPullGuard {
         if (view.getClass().getName().contains(CLIPS_SWIPE_REFRESH_CLASS)) {
             return true;
         }
-        return isInsideRootClipsLayout(view);
+        if (isInsideRootClipsLayout(view) || containsRootClipsLayout(view)) {
+            return true;
+        }
+        return hasClipsResourceHint(view);
     }
 
     private static boolean isInsideRootClipsLayout(View view) {
@@ -842,6 +1381,42 @@ public final class RefreshPullGuard {
             }
             ViewParent parent = current.getParent();
             current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private static boolean containsRootClipsLayout(View view) {
+        if (!(view instanceof ViewGroup)) return false;
+        int rootClipsId = resolveRootClipsLayoutId(view.getContext());
+        if (rootClipsId == 0) return false;
+        return view.findViewById(rootClipsId) != null;
+    }
+
+    private static boolean hasClipsResourceHint(View view) {
+        View current = view;
+        int depth = 0;
+        while (current != null && depth < 6) {
+            int id = current.getId();
+            if (id != View.NO_ID && id != 0) {
+                try {
+                    String entry = current.getResources().getResourceEntryName(id);
+                    if (entry != null) {
+                        String lower = entry.toLowerCase(Locale.ROOT);
+                        if (lower.contains("comment") || lower.contains("profile")
+                                || lower.contains("story") || lower.contains("direct")
+                                || lower.contains("sheet") || lower.contains("dialog")) {
+                            return false;
+                        }
+                        if (lower.contains("clips") || lower.contains("reel")) {
+                            return true;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+            depth++;
         }
         return false;
     }
@@ -1092,9 +1667,12 @@ public final class RefreshPullGuard {
         private final float density;
         private final boolean dark;
         private final float fixedRadiusPx;
+        private float dynamicRadiusPx = -1f;
+        private final boolean elevatedFrost;
 
         private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bodyFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF surfaceRect = new RectF();
         private final Path surfacePath = new Path();
@@ -1102,6 +1680,7 @@ public final class RefreshPullGuard {
         private int lastRimW = -1;
         private int lastRimH = -1;
         private float lastRimVal = -1f;
+        private int lastSheenH = -1;
 
         @Nullable
         private final Object renderBridge;
@@ -1113,19 +1692,36 @@ public final class RefreshPullGuard {
                 boolean dark,
                 float fixedRadiusPx
         ) {
+            this(activity, targetView, skipView, dark, fixedRadiusPx, false);
+        }
+
+        LiquidGlassSurfaceDrawable(
+                @Nullable Activity activity,
+                View targetView,
+                View skipView,
+                boolean dark,
+                float fixedRadiusPx,
+                boolean elevatedFrost
+        ) {
             this.activityRef = new WeakReference<>(activity);
             this.targetViewRef = new WeakReference<>(targetView);
             this.skipViewRef = new WeakReference<>(skipView);
             this.density = targetView.getResources().getDisplayMetrics().density;
             this.dark = dark;
             this.fixedRadiusPx = fixedRadiusPx;
+            this.elevatedFrost = elevatedFrost;
 
             this.shadowPaint.setColor(Color.TRANSPARENT);
             this.rimStrokePaint.setStyle(Paint.Style.STROKE);
-            this.rimStrokePaint.setStrokeWidth(1f * density);
+            this.rimStrokePaint.setStrokeWidth((elevatedFrost ? 1.15f : 1f) * density);
             this.renderBridge = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                    ? new Api29SurfaceGlassBridge(density)
+                    ? new Api29SurfaceGlassBridge(density, elevatedFrost)
                     : null;
+        }
+
+        void setDynamicRadiusPx(float radiusPx) {
+            this.dynamicRadiusPx = radiusPx;
+            invalidateSelf();
         }
 
         @Override
@@ -1133,11 +1729,14 @@ public final class RefreshPullGuard {
             Rect bounds = getBounds();
             if (bounds.isEmpty()) return;
 
-            float radius = fixedRadiusPx > 0f
-                    ? Math.min(fixedRadiusPx, bounds.height() * 0.5f)
+            float baseRadius = dynamicRadiusPx > 0f ? dynamicRadiusPx : fixedRadiusPx;
+            float radius = baseRadius > 0f
+                    ? Math.min(baseRadius, bounds.height() * 0.5f)
                     : bounds.height() * 0.5f;
             float frost = Pref.liquidGlassDockFrostPercent() / 100f;
+            float effectiveFrost = elevatedFrost ? Math.max(0.75f, frost) : frost;
             float rim = Pref.liquidGlassDockRimPercent() / 100f;
+            float effectiveRim = elevatedFrost ? Math.max(0.65f, rim) : rim;
 
             surfaceRect.set(bounds);
             surfacePath.reset();
@@ -1145,17 +1744,23 @@ public final class RefreshPullGuard {
 
             // 1. Soft ambient shadow matching LiquidGlassDock
             shadowPaint.setShadowLayer(
-                    10f * density,
+                    (elevatedFrost ? 16f : 10f) * density,
                     0f,
-                    3f * density,
-                    dark ? 0x55000000 : 0x22000000
+                    (elevatedFrost ? 6f : 3f) * density,
+                    dark ? (elevatedFrost ? 0x7A000000 : 0x55000000) : (elevatedFrost ? 0x38000000 : 0x22000000)
             );
             canvas.drawRoundRect(surfaceRect, radius, radius, shadowPaint);
 
-            // 2. Live refracted / blurred glass strictly INSIDE this surface (0 blur outside!)
+            // 2. Live refracted / Gaussian-blurred glass strictly INSIDE this surface (0 blur outside!)
             boolean drewHardwareGlass = false;
             View targetView = targetViewRef.get();
+            int clipSave = canvas.save();
+            canvas.clipPath(surfacePath);
+            // On elevatedFrost surfaces below API 31 (no RenderEffect Gaussian blur), skip raw
+            // unblurred backdrop capture so high-opacity frosted tint keeps text razor sharp.
+            boolean allowHardwareGlass = !elevatedFrost || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
             if (targetView != null
+                    && allowHardwareGlass
                     && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     && canvas.isHardwareAccelerated()
                     && renderBridge instanceof Api29SurfaceGlassBridge) {
@@ -1167,15 +1772,26 @@ public final class RefreshPullGuard {
                         skipViewRef.get(),
                         bounds,
                         radius,
-                        frost,
-                        rim,
+                        effectiveFrost,
+                        effectiveRim,
                         dark
                 );
             }
 
-            int clipSave = canvas.save();
-            canvas.clipPath(surfacePath);
-            if (!drewHardwareGlass) {
+            if (elevatedFrost) {
+                // High-contrast frosted tint so white/dark popup text stays razor sharp over captions
+                bodyFillPaint.setShader(null);
+                int alpha = dark
+                        ? Math.round((drewHardwareGlass ? (0.60f + 0.16f * frost) : (0.86f + 0.08f * frost)) * 255f)
+                        : Math.round((drewHardwareGlass ? (0.72f + 0.14f * frost) : (0.90f + 0.06f * frost)) * 255f);
+                bodyFillPaint.setColor(dark
+                        ? Color.argb(Math.min(242, alpha), 14, 16, 22)
+                        : Color.argb(Math.min(245, alpha), 245, 247, 251));
+                canvas.drawRect(surfaceRect, bodyFillPaint);
+
+                ensureSheenShader(bounds);
+                canvas.drawRect(surfaceRect, sheenPaint);
+            } else if (!drewHardwareGlass) {
                 bodyFillPaint.setShader(null);
                 int alpha = Math.round((0.58f + 0.30f * frost) * 215f);
                 bodyFillPaint.setColor(dark
@@ -1189,11 +1805,26 @@ public final class RefreshPullGuard {
             }
             canvas.restoreToCount(clipSave);
 
-            // 3. Matching specular outer rim (matches user's dock rim brightness slider)
-            if (rim > 0.005f) {
-                ensureRimShader(bounds, rim);
+            // 3. Matching specular outer rim
+            if (effectiveRim > 0.005f) {
+                ensureRimShader(bounds, effectiveRim);
                 canvas.drawRoundRect(surfaceRect, radius, radius, rimStrokePaint);
             }
+        }
+
+        private void ensureSheenShader(Rect bounds) {
+            int h = bounds.height();
+            if (h == lastSheenH) return;
+            lastSheenH = h;
+            int top = dark ? 0x1EFFFFFF : 0x66FFFFFF;
+            int mid = dark ? 0x06FFFFFF : 0x1EFFFFFF;
+            int bot = dark ? 0x00FFFFFF : 0x08FFFFFF;
+            sheenPaint.setShader(new LinearGradient(
+                    0f, bounds.top, 0f, bounds.bottom,
+                    new int[]{top, mid, bot},
+                    new float[]{0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
         }
 
         private void ensureRimShader(Rect bounds, float rim) {
@@ -1240,6 +1871,7 @@ public final class RefreshPullGuard {
     @RequiresApi(Build.VERSION_CODES.Q)
     private static final class Api29SurfaceGlassBridge {
         private final float density;
+        private final boolean elevatedFrost;
         private final RenderNode backdropNode = new RenderNode("JellyGlassSurfaceBackdrop");
         private final RenderNode glassNode = new RenderNode("JellyGlassSurfaceOut");
         private final int[] targetLoc = new int[2];
@@ -1251,8 +1883,9 @@ public final class RefreshPullGuard {
                 ? new Api33SurfaceShaderBridge()
                 : null;
 
-        Api29SurfaceGlassBridge(float density) {
+        Api29SurfaceGlassBridge(float density, boolean elevatedFrost) {
             this.density = density;
+            this.elevatedFrost = elevatedFrost;
         }
 
         boolean drawGlass(
@@ -1273,7 +1906,7 @@ public final class RefreshPullGuard {
             ViewGroup contentRoot = findOverlayHost(activity, targetView);
             if (contentRoot == null) return false;
 
-            int pad = Math.round(18f * density);
+            int pad = Math.round((elevatedFrost ? 32f : 18f) * density);
             int capW = w + pad * 2;
             int capH = h + pad * 2;
 
@@ -1328,6 +1961,15 @@ public final class RefreshPullGuard {
                 backdropNode.endRecording();
             }
 
+            // Apply real Gaussian blur to the PADDED backdropNode first so captions behind
+            // the popup dissolve smoothly with zero edge clamp artifacts and ZERO blur outside!
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                float blurPx = elevatedFrost
+                        ? Math.min(pad * 0.9f, (13f + 9f * frost) * density)
+                        : (4f + 16f * frost);
+                backdropNode.setRenderEffect(Api31SurfaceBlurBridge.createBlur(blurPx));
+            }
+
             glassNode.setPosition(0, 0, w, h);
             Canvas gc = glassNode.beginRecording(w, h);
             try {
@@ -1345,9 +1987,6 @@ public final class RefreshPullGuard {
                 if (effect != null) {
                     glassNode.setRenderEffect(effect);
                 }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                float blurPx = 4f + 22f * frost;
-                glassNode.setRenderEffect(Api31SurfaceBlurBridge.createBlur(blurPx));
             }
 
             int save = canvas.save();
@@ -1439,8 +2078,16 @@ public final class RefreshPullGuard {
         return activeReelsCardRef != null ? activeReelsCardRef.get() : null;
     }
 
+    static float springResponseForTest(float elapsedSec, float omega, float zeta) {
+        return springResponse(elapsedSec, omega, zeta);
+    }
+
     static void resetForTest() {
         cancelPendingHomeRefresh(false);
+        if (activeReelsSpringAnimator != null) {
+            activeReelsSpringAnimator.cancel();
+            activeReelsSpringAnimator = null;
+        }
         ViewGroup overlay = getActiveReelsOverlayForTest();
         if (overlay != null && overlay.getParent() instanceof ViewGroup) {
             ((ViewGroup) overlay.getParent()).removeView(overlay);
@@ -1448,6 +2095,9 @@ public final class RefreshPullGuard {
         activeReelsOverlayRef = null;
         activeReelsCardRef = null;
         dismissingReelsOverlay = false;
+        SWIPE_LISTENERS.clear();
+        SWIPE_ON_REFRESH_METHODS.clear();
+        REFRESHABLE_LISTENERS.clear();
         clearTabTouchState();
         dispatchingSynthetic = false;
         bypassingTabGuard = false;

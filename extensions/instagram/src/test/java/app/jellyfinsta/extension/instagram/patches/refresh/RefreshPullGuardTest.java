@@ -13,6 +13,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.graphics.Typeface;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -230,12 +231,163 @@ public class RefreshPullGuardTest {
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, cardLp.gravity);
         assertTrue(cardLp.bottomMargin > 0);
         assertTrue(card.getBackground() instanceof RefreshPullGuard.LiquidGlassSurfaceDrawable);
+        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+        int fallbackMaxW = Math.max(
+                Math.round(240f * activity.getResources().getDisplayMetrics().density),
+                screenW - Math.round(28f * activity.getResources().getDisplayMetrics().density)
+        );
+        float dockRatio = Math.max(0.75f, Math.min(1f, Pref.liquidGlassDockMaxWidthPercent() / 100f));
+        int expectedFallbackW = Math.round(fallbackMaxW * dockRatio);
+        assertEquals(expectedFallbackW, cardLp.width);
         assertEquals(0, refreshableCalls.get());
+
+        TextView titleTv = (TextView) findTextView(card, "Refresh Reels?");
+        TextView msgTv = (TextView) findTextView(
+                card,
+                "Reload your Reels feed and lose your current position?"
+        );
+        TextView cancelBtn = (TextView) findTextView(card, "Cancel");
+        TextView refreshBtn = (TextView) findTextView(card, "Refresh");
+        assertNotNull(titleTv);
+        assertNotNull(msgTv);
+        assertNotNull(cancelBtn);
+        assertNotNull(refreshBtn);
+        assertEquals(Typeface.create(Typeface.DEFAULT, Typeface.BOLD), titleTv.getTypeface());
+        assertEquals(Typeface.DEFAULT, msgTv.getTypeface());
+        assertEquals(Typeface.create(Typeface.DEFAULT, Typeface.BOLD), cancelBtn.getTypeface());
+        assertEquals(Typeface.create(Typeface.DEFAULT, Typeface.BOLD), refreshBtn.getTypeface());
+
+        refreshBtn.performClick();
+        assertEquals(1, refreshableCalls.get());
+    }
+
+    interface FakeOnRefreshListener {
+        void onRefresh();
+    }
+
+    @Test
+    public void swipeRefreshProxyInterceptsReelsAndAvoidsDoublePopup() {
+        FrameLayout clipsRoot = new FrameLayout(activity);
+        clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
+        View swipeView = new View(activity);
+        clipsRoot.addView(swipeView);
+        homeRoot.addView(clipsRoot);
+
+        AtomicInteger realCalls = new AtomicInteger();
+        FakeOnRefreshListener real = realCalls::incrementAndGet;
+        FakeOnRefreshListener wrapped = (FakeOnRefreshListener) RefreshPullGuard.wrapSwipeRefreshListener(
+                swipeView, real, FakeOnRefreshListener.class
+        );
+        assertNotNull(wrapped);
+        assertEquals(real.hashCode(), wrapped.hashCode());
+        assertTrue(wrapped.equals(real));
+        // Double-wrap is idempotent
+        assertTrue(wrapped == RefreshPullGuard.wrapSwipeRefreshListener(
+                swipeView, wrapped, FakeOnRefreshListener.class
+        ));
+        // Passing wrapped proxy directly into onAnimationEnd hook skips duplicate interception
+        assertFalse(RefreshPullGuard.interceptSwipeRefreshPull(swipeView, wrapped));
+
+        // Invoking proxy.onRefresh() intercepts and shows popup without calling real listener
+        wrapped.onRefresh();
+        assertEquals(0, realCalls.get());
+        assertEquals(0, swipeCalls.get());
+        View card = RefreshPullGuard.getActiveReelsCardForTest();
+        assertNotNull(card);
 
         View refreshBtn = findTextView(card, "Refresh");
         assertNotNull(refreshBtn);
         refreshBtn.performClick();
-        assertEquals(1, refreshableCalls.get());
+        assertEquals(1, swipeCalls.get());
+    }
+
+    @Test
+    public void swipeRefreshProxyForwardsNonReelsDirectly() {
+        View nonReelsSwipe = new View(activity);
+        homeRoot.addView(nonReelsSwipe);
+
+        AtomicInteger realCalls = new AtomicInteger();
+        FakeOnRefreshListener real = realCalls::incrementAndGet;
+        FakeOnRefreshListener wrapped = (FakeOnRefreshListener) RefreshPullGuard.wrapSwipeRefreshListener(
+                nonReelsSwipe, real, FakeOnRefreshListener.class
+        );
+        assertNotNull(wrapped);
+        wrapped.onRefresh();
+        assertEquals(1, realCalls.get());
+        assertNull(RefreshPullGuard.getActiveReelsOverlayForTest());
+    }
+
+    @Test
+    public void swipeRefreshWrappingRootClipsLayoutIsRecognizedAsReels() {
+        FrameLayout swipeWrapper = new FrameLayout(activity);
+        FrameLayout clipsRoot = new FrameLayout(activity);
+        clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
+        swipeWrapper.addView(clipsRoot);
+        homeRoot.addView(swipeWrapper);
+
+        assertTrue(RefreshPullGuard.isReelsSwipeRefreshView(swipeWrapper));
+        assertTrue(RefreshPullGuard.interceptSwipeRefreshPull(swipeWrapper, new Object()));
+        assertNotNull(RefreshPullGuard.getActiveReelsOverlayForTest());
+    }
+
+    @Test
+    public void reelsTabRetapTriggersFullRefreshInsteadOfReplayingTabTap() {
+        FrameLayout clipsRoot = new FrameLayout(activity);
+        clipsRoot.setId(ROOT_CLIPS_LAYOUT_ID);
+        View swipeView = new View(activity);
+        clipsRoot.addView(swipeView);
+        homeRoot.addView(clipsRoot);
+
+        // Register listener before tab re-tap (simulates fragment setup)
+        FakeOnRefreshListener real = () -> { };
+        RefreshPullGuard.wrapSwipeRefreshListener(swipeView, real, FakeOnRefreshListener.class);
+
+        View reelsTab = new View(activity);
+        reelsTab.setId(CLIPS_TAB_ID);
+        reelsTab.setSelected(true);
+        reelsTab.layout(0, 0, 120, 120);
+        homeRoot.addView(reelsTab);
+
+        AtomicBoolean replayedTabTap = new AtomicBoolean(false);
+        reelsTab.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                replayedTabTap.set(true);
+            }
+            return false;
+        });
+
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 60f, 60f, 0);
+        MotionEvent up = MotionEvent.obtain(now, now + 30L, MotionEvent.ACTION_UP, 60f, 60f, 0);
+
+        assertFalse(RefreshPullGuard.onTabChildTouch(reelsTab, down));
+        assertTrue(RefreshPullGuard.onTabChildTouch(reelsTab, up));
+        View card = RefreshPullGuard.getActiveReelsCardForTest();
+        assertNotNull(card);
+
+        View refreshBtn = findTextView(card, "Refresh");
+        assertNotNull(refreshBtn);
+        refreshBtn.performClick();
+
+        // Must fire the real Reels swipe refresh listener instead of replaying tab tap!
+        assertEquals(1, swipeCalls.get());
+        assertFalse(replayedTabTap.get());
+
+        down.recycle();
+        up.recycle();
+    }
+
+    @Test
+    public void jellySpringResponseStartsAtZeroOvershootsAndSettlesAtOne() {
+        assertEquals(0f, RefreshPullGuard.springResponseForTest(0f, 19f, 0.56f), 0.0001f);
+        float peak = 0f;
+        for (int i = 1; i <= 50; i++) {
+            float v = RefreshPullGuard.springResponseForTest(i * 0.01f, 19f, 0.56f);
+            if (v > peak) peak = v;
+        }
+        assertTrue("Expected spring overshoot > 1.05, got " + peak, peak > 1.05f);
+        float settled = RefreshPullGuard.springResponseForTest(0.54f, 19f, 0.56f);
+        assertTrue("Expected spring to settle near 1.0, got " + settled, Math.abs(settled - 1f) < 0.02f);
     }
 
     @Test

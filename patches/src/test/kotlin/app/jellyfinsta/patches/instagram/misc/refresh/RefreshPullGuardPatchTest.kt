@@ -207,4 +207,52 @@ class RefreshPullGuardPatchTest {
             },
         )
     }
+
+    @Test
+    fun `installs refreshable listener record hook at entry`() {
+        val method = instanceMethod(
+            definingClass = "Lcom/instagram/ui/widget/refresh/RefreshableNestedScrollingParent;",
+            name = "setListener",
+            params = listOf("LX/0BaS;"),
+            registers = 4,
+            body = "return-void",
+        )
+
+        installRefreshableRecordHook(method)
+        assertTrue(
+            method.implementation!!.instructions.any { instr ->
+                instr.opcode == Opcode.INVOKE_STATIC &&
+                    (instr as? ReferenceInstruction)?.reference?.let { it as? MethodReference }?.let {
+                        it.name == "recordRefreshableListener"
+                    } == true
+            },
+        )
+    }
+
+    @Test
+    fun `installs swipe refresh wrap hook at entry`() {
+        val method = instanceMethod(
+            definingClass = "Landroidx/swiperefreshlayout/widget/SwipeRefreshLayout;",
+            name = "setOnRefreshListener",
+            params = listOf("LX/0Nft;"),
+            registers = 4,
+            body = """
+                iput-object p1, p0, Landroidx/swiperefreshlayout/widget/SwipeRefreshLayout;->A0E:LX/0Nft;
+                return-void
+            """.trimIndent(),
+        )
+
+        installSwipeRefreshWrapHook(method, "LX/0Nft;")
+        val instrs = method.implementation!!.instructions.toList()
+        assertTrue(
+            instrs.any { instr ->
+                instr.opcode == Opcode.INVOKE_STATIC &&
+                    (instr as? ReferenceInstruction)?.reference?.let { it as? MethodReference }?.let {
+                        it.name == "wrapSwipeRefreshListener"
+                    } == true
+            },
+        )
+        assertTrue(instrs.any { it.opcode == Opcode.CONST_CLASS })
+        assertTrue(instrs.any { it.opcode == Opcode.CHECK_CAST })
+    }
 }

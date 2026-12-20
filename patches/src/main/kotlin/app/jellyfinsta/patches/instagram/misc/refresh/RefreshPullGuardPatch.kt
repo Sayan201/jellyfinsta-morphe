@@ -34,6 +34,7 @@ private const val EXTENSION = "$PATCHES_DESCRIPTOR/refresh/RefreshPullGuard;"
 private const val VIEW = "Landroid/view/View;"
 private const val OBJECT = "Ljava/lang/Object;"
 private const val STRING = "Ljava/lang/String;"
+private const val CLASS_DESC = "Ljava/lang/Class;"
 private const val RNSP_CLASS = "Lcom/instagram/ui/widget/refresh/RefreshableNestedScrollingParent;"
 private const val IG_SWIPE_REFRESH_CLASS = "Lcom/instagram/ui/widget/refresh/IgSwipeRefreshLayout;"
 
@@ -161,6 +162,39 @@ internal fun installSwipeRefreshInterceptHook(
     )
 }
 
+internal fun installRefreshableRecordHook(method: MutableMethod) {
+    val thisReg = parameterRegisterStart(method)
+    val listenerReg = thisReg + 1
+    method.addInstructions(
+        0,
+        """
+        move-object/from16 t0, v$thisReg
+        move-object/from16 t1, v$listenerReg
+        invoke-static {t0, t1}, $EXTENSION->recordRefreshableListener(${VIEW}${OBJECT})V
+        """.trimIndent(),
+    )
+}
+
+internal fun installSwipeRefreshWrapHook(
+    method: MutableMethod,
+    listenerInterface: String,
+) {
+    val thisReg = parameterRegisterStart(method)
+    val listenerReg = thisReg + 1
+    method.addInstructions(
+        0,
+        """
+        move-object/from16 t0, v$thisReg
+        move-object/from16 t1, v$listenerReg
+        const-class t2, $listenerInterface
+        invoke-static {t0, t1, t2}, $EXTENSION->wrapSwipeRefreshListener(${VIEW}${OBJECT}${CLASS_DESC})$OBJECT
+        move-result-object t0
+        check-cast t0, $listenerInterface
+        move-object/from16 v$listenerReg, t0
+        """.trimIndent(),
+    )
+}
+
 internal fun installSourceIdBridge(
     bridgeMethod: MutableMethod,
     sourceField: FieldReference,
@@ -238,6 +272,7 @@ val refreshPullGuardPatch =
             val rnspClassDef = RnspSetListenerFingerprint.classDef
             val rnspSourceField = findAssignedField(RnspSetSourceIdFingerprint.method, RNSP_CLASS, STRING)
             val listenerInterface = RnspSetListenerFingerprint.method.parameterTypes.first().toString()
+            installRefreshableRecordHook(RnspSetListenerFingerprint.method)
 
             var hookedRnsp = false
             var rnspListenerMethod: MethodReference? = null
@@ -245,9 +280,10 @@ val refreshPullGuardPatch =
                 val (invokeIdx, callRef) = findZeroArgVoidInterfaceCall(method, listenerInterface) ?: continue
                 val thisReg = parameterRegisterStart(method)
                 installRefreshInterceptHook(method, invokeIdx, "interceptRefreshablePull", thisReg)
-                rnspListenerMethod = callRef
+                if (rnspListenerMethod == null) {
+                    rnspListenerMethod = callRef
+                }
                 hookedRnsp = true
-                break
             }
             if (!hookedRnsp || rnspListenerMethod == null) {
                 throw PatchException("Failed to locate RefreshableNestedScrollingParent listener invocation")
@@ -256,51 +292,104 @@ val refreshPullGuardPatch =
             installSourceIdBridge(GetRefreshSourceIdBridgeFingerprint.method, rnspSourceField)
             installListenerInvokeBridge(InvokeRefreshableListenerBridgeFingerprint.method, rnspListenerMethod)
 
-            // 2. SwipeRefreshLayout superclass of IgSwipeRefreshLayout (Reels ClipsSwipeRefreshLayout)
-            val swipeRefreshType = IgSwipeRefreshLayoutFingerprint.classDef.superclass
-            if (swipeRefreshType != null) {
-                val swipeRefreshClass = runCatching { classDefBy(swipeRefreshType) }.getOrNull()
-                if (swipeRefreshClass != null) {
-                    val onRefreshSetter = swipeRefreshClass.methods.firstOrNull { method ->
-                        method.name == "setOnRefreshListener" &&
-                            method.parameterTypes.size == 1 &&
-                            method.returnType == "V"
+            // 2. SwipeRefreshLayout hierarchy of IgSwipeRefreshLayout (covers ClipsSwipeRefreshLayout)
+            var swipeRefreshType: String? = IG_SWIPE_REFRESH_CLASS
+            var swipeRefreshClass: ClassDef? = null
+            var onRefreshSetterMethod: com.android.tools.smali.dexlib2.iface.Method? = null
+            var hierarchyDepth = 0
+            while (swipeRefreshType != null &&
+                swipeRefreshType != "Landroid/view/ViewGroup;" &&
+                swipeRefreshType != "Landroid/view/View;" &&
+                swipeRefreshType != "Ljava/lang/Object;" &&
+                hierarchyDepth < 6
+            ) {
+                val currentType = swipeRefreshType
+                val candidate = if (currentType == IG_SWIPE_REFRESH_CLASS) {
+                    IgSwipeRefreshLayoutFingerprint.classDef
+                } else {
+                    runCatching { classDefBy(currentType) }.getOrNull()
+                }
+                if (candidate == null) break
+                val setter = candidate.methods.firstOrNull { method ->
+                    method.name == "setOnRefreshListener" &&
+                        method.parameterTypes.size == 1 &&
+                        method.returnType == "V"
+                }
+                if (setter != null) {
+                    swipeRefreshClass = candidate
+                    onRefreshSetterMethod = setter
+                    break
+                }
+                swipeRefreshType = candidate.superclass
+                hierarchyDepth++
+            }
+
+            if (swipeRefreshClass != null && onRefreshSetterMethod != null) {
+                val resolvedSwipeType = swipeRefreshClass.type
+                val swipeListenerInterface = onRefreshSetterMethod.parameterTypes[0].toString()
+
+                // Always install the swipe listener invoke bridge straight from the interface
+                // so it works even if onAnimationEnd fingerprint differs across Instagram builds.
+                var installedSwipeBridge = false
+                runCatching { classDefBy(swipeListenerInterface) }.getOrNull()
+                    ?.methods
+                    ?.firstOrNull { it.parameterTypes.isEmpty() && it.returnType == "V" }
+                    ?.let { onRefreshMethod ->
+                        installListenerInvokeBridge(
+                            InvokeSwipeRefreshListenerBridgeFingerprint.method,
+                            onRefreshMethod,
+                        )
+                        installedSwipeBridge = true
                     }
-                    if (onRefreshSetter != null) {
-                        val swipeListenerInterface = onRefreshSetter.parameterTypes[0].toString()
-                        val swipeListenerField = swipeRefreshClass.findSwipeRefreshField(swipeListenerInterface)
-                        if (swipeListenerField != null) {
-                            val onAnimEndFp = Fingerprint(
-                                name = "onAnimationEnd",
-                                parameters = listOf("Landroid/view/animation/Animation;"),
-                                returnType = "V",
-                                filters = listOf(
-                                    fieldAccess(
-                                        definingClass = swipeRefreshType,
-                                        name = swipeListenerField.name,
-                                        opcode = Opcode.IGET_OBJECT,
-                                    ),
-                                ),
-                            )
-                            onAnimEndFp.matchOrNull()?.let { match ->
-                                val onAnimEnd = match.method
-                                val callPair = findZeroArgVoidInterfaceCall(onAnimEnd, swipeListenerInterface)
-                                val viewField = onAnimEnd.instructions
-                                    .firstOrNull { instr ->
-                                        instr.opcode == Opcode.IGET_OBJECT &&
-                                            instr.getReference<FieldReference>()?.let {
-                                                it.definingClass == onAnimEnd.definingClass &&
-                                                    it.type == swipeRefreshType
-                                            } == true
-                                    }
-                                    ?.getReference<FieldReference>()
-                                if (callPair != null && viewField != null) {
-                                    installSwipeRefreshInterceptHook(onAnimEnd, callPair.first, viewField)
-                                    installListenerInvokeBridge(
-                                        InvokeSwipeRefreshListenerBridgeFingerprint.method,
-                                        callPair.second,
-                                    )
-                                }
+
+                // Primary hook: wrap listener in setOnRefreshListener so every refresh trigger
+                // (onAnimationEnd, subclass overrides, lambdas, etc.) is intercepted and captured
+                // for Reels tab re-tap refresh.
+                val setterFp = Fingerprint(
+                    definingClass = resolvedSwipeType,
+                    name = onRefreshSetterMethod.name,
+                    parameters = listOf(swipeListenerInterface),
+                    returnType = "V",
+                )
+                setterFp.matchOrNull()?.let { match ->
+                    installSwipeRefreshWrapHook(match.method, swipeListenerInterface)
+                }
+
+                // Secondary safety hook: intercept onAnimationEnd directly in case a subclass
+                // bypasses setOnRefreshListener and writes the listener field directly.
+                val swipeListenerField = swipeRefreshClass.findSwipeRefreshField(swipeListenerInterface)
+                if (swipeListenerField != null) {
+                    val onAnimEndFp = Fingerprint(
+                        name = "onAnimationEnd",
+                        parameters = listOf("Landroid/view/animation/Animation;"),
+                        returnType = "V",
+                        filters = listOf(
+                            fieldAccess(
+                                definingClass = resolvedSwipeType,
+                                name = swipeListenerField.name,
+                                opcode = Opcode.IGET_OBJECT,
+                            ),
+                        ),
+                    )
+                    onAnimEndFp.matchOrNull()?.let { match ->
+                        val onAnimEnd = match.method
+                        val callPair = findZeroArgVoidInterfaceCall(onAnimEnd, swipeListenerInterface)
+                        val viewField = onAnimEnd.instructions
+                            .firstOrNull { instr ->
+                                instr.opcode == Opcode.IGET_OBJECT &&
+                                    instr.getReference<FieldReference>()?.let {
+                                        it.definingClass == onAnimEnd.definingClass &&
+                                            it.type == resolvedSwipeType
+                                    } == true
+                            }
+                            ?.getReference<FieldReference>()
+                        if (callPair != null && viewField != null) {
+                            installSwipeRefreshInterceptHook(onAnimEnd, callPair.first, viewField)
+                            if (!installedSwipeBridge) {
+                                installListenerInvokeBridge(
+                                    InvokeSwipeRefreshListenerBridgeFingerprint.method,
+                                    callPair.second,
+                                )
                             }
                         }
                     }
