@@ -41,6 +41,56 @@ private const val VIEW = "Landroid/view/View;"
 private const val DRAWABLE = "Landroid/graphics/drawable/Drawable;"
 private const val ACTIVITY = "Landroid/app/Activity;"
 private const val OUTLINE_PROVIDER = "Landroid/view/ViewOutlineProvider;"
+private const val FRAGMENT = "Landroidx/fragment/app/Fragment;"
+
+private object FragmentPerformCreateFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performCreate",
+    parameters = listOf("Landroid/os/Bundle;"),
+    returnType = "V",
+)
+
+private object FragmentPerformViewCreatedFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performViewCreated",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object FragmentPerformStartFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performStart",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object FragmentPerformResumeFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performResume",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object FragmentPerformStopFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performStop",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object FragmentPerformDestroyViewFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performDestroyView",
+    parameters = listOf(),
+    returnType = "V",
+)
+
+private object FragmentPerformDestroyFingerprint : Fingerprint(
+    definingClass = FRAGMENT,
+    name = "performDestroy",
+    parameters = listOf(),
+    returnType = "V",
+)
 
 private object ApplyTabBarStyleFingerprint : Fingerprint(
     strings = listOf("MainTabUtil.applyTabBarStyle"),
@@ -488,6 +538,14 @@ internal fun installTabHostResumedHook(method: MutableMethod) {
     )
 }
 
+internal fun installFragmentLifecycleHook(method: MutableMethod, hookName: String) {
+    val thisReg = parameterRegisterStart(method)
+    method.addInstructions(
+        0,
+        "invoke-static/range {v$thisReg .. v$thisReg}, $EXTENSION->$hookName($OBJECT)V",
+    )
+}
+
 internal fun installTabItemTouchHook(method: MutableMethod) {
     val viewReg = parameterRegisterStart(method) + 1
     val eventReg = viewReg + 1
@@ -563,6 +621,27 @@ val liquidGlassNavigationDockPatch =
             }
             IgTabHostFragmentOnResumeFingerprint.matchOrNull()?.let {
                 installTabHostResumedHook(it.method)
+            }
+            FragmentPerformCreateFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentCreated")
+            }
+            FragmentPerformViewCreatedFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentViewCreated")
+            }
+            FragmentPerformStartFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentStarted")
+            }
+            FragmentPerformResumeFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentResumed")
+            }
+            FragmentPerformStopFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentStopped")
+            }
+            FragmentPerformDestroyViewFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentViewDestroyed")
+            }
+            FragmentPerformDestroyFingerprint.matchOrNull()?.let {
+                installFragmentLifecycleHook(it.method, "onFragmentDestroyed")
             }
             TabItemTouchFingerprint.matchOrNull()?.let {
                 installTabItemTouchHook(it.method)

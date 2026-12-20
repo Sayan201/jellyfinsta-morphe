@@ -125,6 +125,12 @@ class LiquidGlassNavigationDockPatchTest {
         val tabCalls = tabOnResume.implementation!!.instructions
             .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         assertTrue(tabCalls.any { it.name == "onTabHostResumed" })
+
+        val fragPerformResume = instanceMethod("Landroidx/fragment/app/Fragment;", "performResume", emptyList(), 2, "return-void")
+        installFragmentLifecycleHook(fragPerformResume, "onFragmentResumed")
+        val fragCalls = fragPerformResume.implementation!!.instructions
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertTrue(fragCalls.any { it.name == "onFragmentResumed" })
     }
 
     @Test

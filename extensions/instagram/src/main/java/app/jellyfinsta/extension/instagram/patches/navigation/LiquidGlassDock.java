@@ -46,12 +46,10 @@ import android.view.WindowInsets;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
-import androidx.fragment.app.FragmentActivity;
-import androidx.fragment.app.FragmentManager;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -87,8 +85,11 @@ public final class LiquidGlassDock {
     private static final WeakHashMap<Activity, Boolean> DOCK_HIDDEN_BY_POLICY = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Integer> LAST_NATIVE_TAB_BAR_VISIBILITY = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Integer> PRE_HIDE_TAB_BAR_VISIBILITY = new WeakHashMap<>();
-    private static final WeakHashMap<FragmentActivity, Boolean> REGISTERED_FRAGMENT_TRACKERS = new WeakHashMap<>();
-    private static final WeakHashMap<FragmentManager, Boolean> OBSERVED_FRAGMENT_MANAGERS = new WeakHashMap<>();
+    private static volatile int cachedFragmentContainerTagId = -1;
+    private static volatile boolean resolvedGetParentFm;
+    private static volatile Method getParentFmMethod;
+    private static volatile boolean resolvedGetChildFm;
+    private static volatile Method getChildFmMethod;
     private static final Set<Class<?>> KNOWN_TAB_HOST_CLASSES =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Set<Class<?>> KNOWN_CLIPS_FRAGMENT_CLASSES =
@@ -369,7 +370,6 @@ public final class LiquidGlassDock {
         if (activity == null || !Pref.liquidGlassDock()) {
             return requestedVisibility;
         }
-        ensureFragmentTracker(activity);
         if (!Boolean.TRUE.equals(SUPPRESS_NATIVE_VISIBILITY_CAPTURE.get())) {
             synchronized (ACTIVE_SETTINGS_SCREENS) {
                 LAST_NATIVE_TAB_BAR_VISIBILITY.put(activity, requestedVisibility);
@@ -423,15 +423,11 @@ public final class LiquidGlassDock {
         }
         Fragment tabHost = (Fragment) tabHostObj;
         KNOWN_TAB_HOST_CLASSES.add(tabHost.getClass());
-        if (tabHost.isAdded()) {
-            ensureBackStackListener(tabHost.getChildFragmentManager());
-        }
         onTabHostResumed(tabHost, tabHost.getActivity());
     }
 
     static void onTabHostResumed(@Nullable Object tabHost, @Nullable Activity activity) {
         if (tabHost == null || activity == null || !Pref.liquidGlassDock()) return;
-        ensureFragmentTracker(activity);
         if (resumedActivityRef == null || resumedActivityRef.get() == null) {
             resumedActivityRef = new WeakReference<>(activity);
         }
@@ -527,13 +523,12 @@ public final class LiquidGlassDock {
             DOCK_HIDDEN_BY_POLICY.clear();
             LAST_NATIVE_TAB_BAR_VISIBILITY.clear();
             PRE_HIDE_TAB_BAR_VISIBILITY.clear();
-            REGISTERED_FRAGMENT_TRACKERS.clear();
-            OBSERVED_FRAGMENT_MANAGERS.clear();
         }
         KNOWN_TAB_HOST_CLASSES.clear();
         KNOWN_CLIPS_FRAGMENT_CLASSES.clear();
         cachedRootClipsLayoutId = -1;
         cachedClipsTabId = -1;
+        cachedFragmentContainerTagId = -1;
         lastTabBarRef = null;
         lastDockActivityRef = null;
         resumedActivityRef = null;
@@ -1029,48 +1024,173 @@ public final class LiquidGlassDock {
         return clipsTab != null && !clipsTab.isSelected() && hasAnySelectedTab((ViewGroup) tabBar);
     }
 
-    private static boolean isClipsViewerFragment(@NonNull Fragment f, @Nullable View view) {
-        if (isKnownTabHost(f) || f instanceof DialogFragment) {
+    private static int resolveFragmentContainerTagId(@Nullable View view) {
+        int cached = cachedFragmentContainerTagId;
+        if (cached != -1) return cached;
+        int id = 0;
+        if (view != null && view.getContext() != null) {
+            id = view.getResources().getIdentifier(
+                    "fragment_container_view_tag",
+                    "id",
+                    view.getContext().getPackageName()
+            );
+        }
+        if (id == 0) {
+            id = ResourceUtils.getIdentifier(ResourceType.ID, "fragment_container_view_tag");
+        }
+        cachedFragmentContainerTagId = id;
+        return id;
+    }
+
+    static void setFragmentContainerTagIdForTest(int id) {
+        cachedFragmentContainerTagId = id;
+    }
+
+    @Nullable
+    private static Fragment findFragmentForView(@Nullable View view) {
+        int tagId = resolveFragmentContainerTagId(view);
+        if (tagId == 0) return null;
+        View cur = view;
+        while (cur != null) {
+            Object tag = cur.getTag(tagId);
+            if (tag instanceof Fragment) {
+                return (Fragment) tag;
+            }
+            ViewParent parent = cur.getParent();
+            cur = parent instanceof View ? (View) parent : null;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Object getParentFragmentManagerRef(@NonNull Fragment f) {
+        try {
+            if (!resolvedGetParentFm) {
+                getParentFmMethod = Fragment.class.getMethod("getParentFragmentManager");
+                resolvedGetParentFm = true;
+            }
+            Method m = getParentFmMethod;
+            return m != null ? m.invoke(f) : null;
+        } catch (Throwable ignored) {
+            resolvedGetParentFm = true;
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Object getChildFragmentManagerRef(@NonNull Fragment f) {
+        try {
+            if (!resolvedGetChildFm) {
+                getChildFmMethod = Fragment.class.getMethod("getChildFragmentManager");
+                resolvedGetChildFm = true;
+            }
+            Method m = getChildFmMethod;
+            return m != null ? m.invoke(f) : null;
+        } catch (Throwable ignored) {
+            resolvedGetChildFm = true;
+            return null;
+        }
+    }
+
+    private static int getBackStackEntryCountRef(@Nullable Object fm) {
+        if (fm == null) return -1;
+        try {
+            Method m = fm.getClass().getMethod("getBackStackEntryCount");
+            Object result = m.invoke(fm);
+            return result instanceof Integer ? (Integer) result : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    @Nullable
+    private static List<?> getFragmentsRef(@Nullable Object fm) {
+        if (fm == null) return null;
+        try {
+            Method m = fm.getClass().getMethod("getFragments");
+            Object result = m.invoke(fm);
+            return result instanceof List ? (List<?>) result : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isFragmentManagerDestroyedRef(@Nullable Object fm) {
+        if (fm == null) return true;
+        try {
+            Method m = fm.getClass().getMethod("isDestroyed");
+            Object result = m.invoke(fm);
+            return Boolean.TRUE.equals(result);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isFragmentInBackStack(@NonNull Fragment f) {
+        try {
+            return f.isInBackStack();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isDialogLikeFragment(@NonNull Fragment f, @Nullable Activity activity) {
+        View view = f.getView();
+        if (view != null && activity != null && activity.getWindow() != null) {
+            View root = view.getRootView();
+            View decor = activity.getWindow().getDecorView();
+            if (root != null && decor != null && root != decor) {
+                return true;
+            }
+        }
+        return f.getClass().getName().contains("DialogFragment");
+    }
+
+    private static boolean isClipsViewerFragment(@NonNull Fragment f, @Nullable View view, @Nullable Activity activity) {
+        if (isKnownTabHost(f) || isDialogLikeFragment(f, activity)) {
             return false;
         }
         int rootClipsId = resolveRootClipsLayoutId();
         if (view != null && rootClipsId != 0) {
             View rootClips = view.getId() == rootClipsId ? view : view.findViewById(rootClipsId);
             if (rootClips != null) {
-                try {
-                    Fragment owner = FragmentManager.findFragment(rootClips);
+                Fragment owner = findFragmentForView(rootClips);
+                if (owner != null) {
                     if (owner == f) {
                         KNOWN_CLIPS_FRAGMENT_CLASSES.add(f.getClass());
                         return true;
                     }
                     return false;
-                } catch (IllegalStateException ignored) {
-                    if (view.getId() == rootClipsId || f.getChildFragmentManager().getFragments().isEmpty()) {
-                        KNOWN_CLIPS_FRAGMENT_CLASSES.add(f.getClass());
-                        return true;
-                    }
-                    return false;
                 }
+                List<?> children = getFragmentsRef(getChildFragmentManagerRef(f));
+                if (view.getId() == rootClipsId || (children != null && children.isEmpty())) {
+                    KNOWN_CLIPS_FRAGMENT_CLASSES.add(f.getClass());
+                    return true;
+                }
+                return false;
             }
         }
         return KNOWN_CLIPS_FRAGMENT_CLASSES.contains(f.getClass());
     }
 
     private static boolean isPushedClipsContext(
-            @NonNull FragmentManager fm,
+            @Nullable Object fm,
             @NonNull Fragment f,
             @Nullable Activity activity,
             @Nullable View view
     ) {
+        boolean inBackStack = isFragmentInBackStack(f);
+        int backStackCount = getBackStackEntryCountRef(fm);
         if (view != null && isDescendantOfViewId(view, resolveSwipePagerId())
-                && fm.getBackStackEntryCount() == 0) {
+                && !inBackStack && backStackCount <= 0) {
             return false;
         }
-        if (fm.getBackStackEntryCount() > 0) {
+        if (inBackStack || backStackCount > 0) {
             return true;
         }
         if (f.getParentFragment() == null) {
-            if (!KNOWN_TAB_HOST_CLASSES.isEmpty() || fm.getFragments().size() > 1) {
+            List<?> siblings = getFragmentsRef(fm);
+            if (!KNOWN_TAB_HOST_CLASSES.isEmpty() || (siblings != null && siblings.size() > 1)) {
                 return true;
             }
         }
@@ -1091,7 +1211,9 @@ public final class LiquidGlassDock {
                     it.remove();
                     continue;
                 }
-                if (f.getParentFragmentManager().getBackStackEntryCount() == 0
+                int backStackCount = getBackStackEntryCountRef(getParentFragmentManagerRef(f));
+                if (!isFragmentInBackStack(f)
+                        && backStackCount <= 0
                         && f.getParentFragment() != null
                         && !isNonReelsTabSelected(activity)) {
                     it.remove();
@@ -1100,161 +1222,148 @@ public final class LiquidGlassDock {
         }
     }
 
-    private static final FragmentManager.FragmentLifecycleCallbacks FRAGMENT_CALLBACKS =
-            new FragmentManager.FragmentLifecycleCallbacks() {
-                @Override
-                public void onFragmentCreated(
-                        @NonNull FragmentManager fm,
-                        @NonNull Fragment f,
-                        @Nullable Bundle savedInstanceState
-                ) {
-                    if (!Pref.liquidGlassDock()) return;
-                    ensureBackStackListener(fm);
-                    if (isKnownTabHost(f) && f.isAdded()) {
-                        ensureBackStackListener(f.getChildFragmentManager());
-                    }
-                    if (KNOWN_CLIPS_FRAGMENT_CLASSES.contains(f.getClass())) {
-                        Activity activity = f.getActivity();
-                        if (activity != null && isPushedClipsContext(fm, f, activity, null)) {
-                            onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
-                        }
-                    }
+    /**
+     * Patch hook invoked from {@code androidx.fragment.app.Fragment.performCreate}.
+     * Uses only unobfuscated AndroidX Fragment types so R8-obfuscated FragmentManager /
+     * FragmentLifecycleCallbacks / DialogFragment classes are never referenced.
+     */
+    public static void onFragmentCreated(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment) || !Pref.liquidGlassDock()) return;
+        try {
+            Fragment f = (Fragment) fragmentObj;
+            if (KNOWN_CLIPS_FRAGMENT_CLASSES.contains(f.getClass())) {
+                Activity activity = f.getActivity();
+                Object fm = getParentFragmentManagerRef(f);
+                if (activity != null && isPushedClipsContext(fm, f, activity, null)) {
+                    onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
                 }
-
-                @Override
-                public void onFragmentViewCreated(
-                        @NonNull FragmentManager fm,
-                        @NonNull Fragment f,
-                        @NonNull View v,
-                        @Nullable Bundle savedInstanceState
-                ) {
-                    handleFragmentForeground(fm, f, v, false);
-                }
-
-                @Override
-                public void onFragmentStarted(@NonNull FragmentManager fm, @NonNull Fragment f) {
-                    handleFragmentForeground(fm, f, f.getView(), false);
-                }
-
-                @Override
-                public void onFragmentResumed(@NonNull FragmentManager fm, @NonNull Fragment f) {
-                    handleFragmentForeground(fm, f, f.getView(), true);
-                }
-
-                @Override
-                public void onFragmentStopped(@NonNull FragmentManager fm, @NonNull Fragment f) {
-                    Activity activity;
-                    synchronized (ACTIVE_SETTINGS_SCREENS) {
-                        PushedReelEntry entry = ACTIVE_PUSHED_REELS.get(f);
-                        if (entry == null) return;
-                        entry.active = false;
-                        activity = entry.activityRef.get();
-                    }
-                    if (activity != null) {
-                        syncDockVisibility(activity);
-                    }
-                }
-
-                @Override
-                public void onFragmentViewDestroyed(@NonNull FragmentManager fm, @NonNull Fragment f) {
-                    onPushedReelDestroyed(f);
-                }
-
-                @Override
-                public void onFragmentDestroyed(@NonNull FragmentManager fm, @NonNull Fragment f) {
-                    onPushedReelDestroyed(f);
-                    onSettingsScreenDestroyed(f);
-                }
-
-                private void handleFragmentForeground(
-                        @NonNull FragmentManager fm,
-                        @NonNull Fragment f,
-                        @Nullable View view,
-                        boolean isResumedEvent
-                ) {
-                    if (!Pref.liquidGlassDock()) return;
-                    Activity activity = f.getActivity();
-                    if (activity == null) return;
-                    if (isClipsViewerFragment(f, view)) {
-                        ensureBackStackListener(fm);
-                        if (isPushedClipsContext(fm, f, activity, view)) {
-                            onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
-                        } else {
-                            onPushedReelDestroyed(f);
-                        }
-                        return;
-                    }
-                    if (!isResumedEvent || f instanceof DialogFragment || isKnownTabHost(f)) {
-                        return;
-                    }
-                    boolean changed = false;
-                    synchronized (ACTIVE_SETTINGS_SCREENS) {
-                        if (ACTIVE_SETTINGS_SCREENS.containsKey(f)) {
-                            return;
-                        }
-                        for (Map.Entry<Object, PushedReelEntry> mapEntry : ACTIVE_PUSHED_REELS.entrySet()) {
-                            Object trackedObj = mapEntry.getKey();
-                            PushedReelEntry reel = mapEntry.getValue();
-                            if (reel == null || !reel.active || reel.activityRef.get() != activity) {
-                                continue;
-                            }
-                            if (trackedObj instanceof Fragment) {
-                                Fragment tracked = (Fragment) trackedObj;
-                                if (tracked != f && tracked.isAdded()
-                                        && tracked.getParentFragmentManager() == fm
-                                        && !tracked.isResumed()) {
-                                    reel.active = false;
-                                    changed = true;
-                                }
-                            }
-                        }
-                    }
-                    if (changed) {
-                        syncDockVisibility(activity);
-                    }
-                }
-            };
-
-    private static void ensureBackStackListener(@NonNull FragmentManager fm) {
-        synchronized (ACTIVE_SETTINGS_SCREENS) {
-            if (Boolean.TRUE.equals(OBSERVED_FRAGMENT_MANAGERS.get(fm))) return;
-            OBSERVED_FRAGMENT_MANAGERS.put(fm, Boolean.TRUE);
+            }
+        } catch (Throwable ignored) {
         }
-        final WeakReference<FragmentManager> fmRef = new WeakReference<>(fm);
-        fm.addOnBackStackChangedListener(() -> onFragmentManagerBackStackChanged(fmRef.get()));
     }
 
-    private static void onFragmentManagerBackStackChanged(@Nullable FragmentManager fm) {
-        if (fm == null || fm.isDestroyed() || !Pref.liquidGlassDock()) return;
-        List<Fragment> fragments = fm.getFragments();
+    public static void onFragmentViewCreated(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment) || !Pref.liquidGlassDock()) return;
+        try {
+            Fragment f = (Fragment) fragmentObj;
+            handleFragmentForeground(getParentFragmentManagerRef(f), f, f.getView(), false);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void onFragmentStarted(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment) || !Pref.liquidGlassDock()) return;
+        try {
+            Fragment f = (Fragment) fragmentObj;
+            handleFragmentForeground(getParentFragmentManagerRef(f), f, f.getView(), false);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void onFragmentResumed(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment) || !Pref.liquidGlassDock()) return;
+        try {
+            Fragment f = (Fragment) fragmentObj;
+            handleFragmentForeground(getParentFragmentManagerRef(f), f, f.getView(), true);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void onFragmentStopped(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment)) return;
+        Activity activity;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            PushedReelEntry entry = ACTIVE_PUSHED_REELS.get(fragmentObj);
+            if (entry == null) return;
+            entry.active = false;
+            activity = entry.activityRef.get();
+        }
+        if (activity != null) {
+            syncDockVisibility(activity);
+        }
+    }
+
+    public static void onFragmentViewDestroyed(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment)) return;
+        onPushedReelDestroyed(fragmentObj);
+    }
+
+    public static void onFragmentDestroyed(@Nullable Object fragmentObj) {
+        if (!(fragmentObj instanceof Fragment)) return;
+        onPushedReelDestroyed(fragmentObj);
+        onSettingsScreenDestroyed(fragmentObj);
+    }
+
+    private static void handleFragmentForeground(
+            @Nullable Object fm,
+            @NonNull Fragment f,
+            @Nullable View view,
+            boolean isResumedEvent
+    ) {
+        if (!Pref.liquidGlassDock()) return;
+        Activity activity = f.getActivity();
+        if (activity == null) return;
+        if (isClipsViewerFragment(f, view, activity)) {
+            if (isPushedClipsContext(fm, f, activity, view)) {
+                onPushedReelStateChanged(f, findEnclosingTabHost(f), activity, true);
+            } else {
+                onPushedReelDestroyed(f);
+            }
+            return;
+        }
+        if (!isResumedEvent || isDialogLikeFragment(f, activity) || isKnownTabHost(f)) {
+            return;
+        }
+        boolean changed = false;
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            if (ACTIVE_SETTINGS_SCREENS.containsKey(f)) {
+                return;
+            }
+            for (Map.Entry<Object, PushedReelEntry> mapEntry : ACTIVE_PUSHED_REELS.entrySet()) {
+                Object trackedObj = mapEntry.getKey();
+                PushedReelEntry reel = mapEntry.getValue();
+                if (reel == null || !reel.active || reel.activityRef.get() != activity) {
+                    continue;
+                }
+                if (trackedObj instanceof Fragment) {
+                    Fragment tracked = (Fragment) trackedObj;
+                    if (tracked != f && tracked.isAdded()
+                            && (fm == null || getParentFragmentManagerRef(tracked) == fm)
+                            && !tracked.isResumed()) {
+                        reel.active = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed) {
+            syncDockVisibility(activity);
+        }
+    }
+
+    public static void onFragmentManagerBackStackChanged(@Nullable Object fm) {
+        if (fm == null || isFragmentManagerDestroyedRef(fm) || !Pref.liquidGlassDock()) return;
+        List<?> fragments = getFragmentsRef(fm);
+        if (fragments == null) return;
         Fragment topVisible = null;
         for (int i = fragments.size() - 1; i >= 0; i--) {
-            Fragment frag = fragments.get(i);
-            if (frag != null && frag.isAdded() && !frag.isRemoving() && !frag.isHidden()
-                    && !(frag instanceof DialogFragment) && frag.getView() != null) {
+            Object obj = fragments.get(i);
+            if (!(obj instanceof Fragment)) continue;
+            Fragment frag = (Fragment) obj;
+            Activity act = frag.getActivity();
+            if (frag.isAdded() && !frag.isRemoving() && !frag.isHidden()
+                    && !isDialogLikeFragment(frag, act) && frag.getView() != null) {
                 topVisible = frag;
                 break;
             }
         }
-        if (topVisible != null && isClipsViewerFragment(topVisible, topVisible.getView())) {
+        if (topVisible != null) {
             Activity activity = topVisible.getActivity();
-            if (activity != null && isPushedClipsContext(fm, topVisible, activity, topVisible.getView())) {
+            if (isClipsViewerFragment(topVisible, topVisible.getView(), activity)
+                    && activity != null
+                    && isPushedClipsContext(fm, topVisible, activity, topVisible.getView())) {
                 onPushedReelStateChanged(topVisible, findEnclosingTabHost(topVisible), activity, true);
             }
-        }
-    }
-
-    private static void ensureFragmentTracker(@Nullable Activity activity) {
-        if (!(activity instanceof FragmentActivity)) return;
-        FragmentActivity fa = (FragmentActivity) activity;
-        synchronized (ACTIVE_SETTINGS_SCREENS) {
-            if (Boolean.TRUE.equals(REGISTERED_FRAGMENT_TRACKERS.get(fa))) return;
-            REGISTERED_FRAGMENT_TRACKERS.put(fa, Boolean.TRUE);
-        }
-        try {
-            fa.getSupportFragmentManager().registerFragmentLifecycleCallbacks(FRAGMENT_CALLBACKS, true);
-        } catch (Throwable t) {
-            Logger.printException(() -> "LiquidGlassDock: ensureFragmentTracker failed", t);
         }
     }
 
@@ -1281,7 +1390,6 @@ public final class LiquidGlassDock {
         ((Application) appContext).registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
-                ensureFragmentTracker(activity);
             }
 
             @Override
@@ -1290,7 +1398,6 @@ public final class LiquidGlassDock {
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
                 resumedActivityRef = new WeakReference<>(activity);
-                ensureFragmentTracker(activity);
             }
 
             @Override
@@ -1310,9 +1417,6 @@ public final class LiquidGlassDock {
                     DOCK_HIDDEN_BY_POLICY.remove(activity);
                     LAST_NATIVE_TAB_BAR_VISIBILITY.remove(activity);
                     PRE_HIDE_TAB_BAR_VISIBILITY.remove(activity);
-                    if (activity instanceof FragmentActivity) {
-                        REGISTERED_FRAGMENT_TRACKERS.remove((FragmentActivity) activity);
-                    }
                     Iterator<Map.Entry<Object, PushedReelEntry>> it = ACTIVE_PUSHED_REELS.entrySet().iterator();
                     while (it.hasNext()) {
                         PushedReelEntry entry = it.next().getValue();
@@ -1587,7 +1691,6 @@ public final class LiquidGlassDock {
 
         void attach(@Nullable Activity activity, View tabBar) {
             ensureActivityTracker(tabBar.getContext());
-            ensureFragmentTracker(activity);
             if (activity != null) {
                 activityRef = new WeakReference<>(activity);
                 lastDockActivityRef = new WeakReference<>(activity);

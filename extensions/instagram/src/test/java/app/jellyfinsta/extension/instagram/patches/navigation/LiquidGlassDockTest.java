@@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.fragment.app.FragmentManager;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -575,14 +576,73 @@ public class LiquidGlassDockTest {
         }
     }
 
+    private static void installTestFragmentHooks(@NonNull FragmentActivity activity) {
+        FragmentManager.FragmentLifecycleCallbacks cb = new FragmentManager.FragmentLifecycleCallbacks() {
+            @Override
+            public void onFragmentCreated(
+                    @NonNull FragmentManager fm,
+                    @NonNull Fragment f,
+                    @Nullable Bundle savedInstanceState
+            ) {
+                if (f.isAdded()) {
+                    f.getChildFragmentManager().addOnBackStackChangedListener(
+                            () -> LiquidGlassDock.onFragmentManagerBackStackChanged(f.getChildFragmentManager())
+                    );
+                }
+                LiquidGlassDock.onFragmentCreated(f);
+            }
+
+            @Override
+            public void onFragmentViewCreated(
+                    @NonNull FragmentManager fm,
+                    @NonNull Fragment f,
+                    @NonNull View v,
+                    @Nullable Bundle savedInstanceState
+            ) {
+                LiquidGlassDock.onFragmentViewCreated(f);
+            }
+
+            @Override
+            public void onFragmentStarted(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                LiquidGlassDock.onFragmentStarted(f);
+            }
+
+            @Override
+            public void onFragmentResumed(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                LiquidGlassDock.onFragmentResumed(f);
+            }
+
+            @Override
+            public void onFragmentStopped(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                LiquidGlassDock.onFragmentStopped(f);
+            }
+
+            @Override
+            public void onFragmentViewDestroyed(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                LiquidGlassDock.onFragmentViewDestroyed(f);
+            }
+
+            @Override
+            public void onFragmentDestroyed(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                LiquidGlassDock.onFragmentDestroyed(f);
+            }
+        };
+        activity.getSupportFragmentManager().registerFragmentLifecycleCallbacks(cb, true);
+        activity.getSupportFragmentManager().addOnBackStackChangedListener(
+                () -> LiquidGlassDock.onFragmentManagerBackStackChanged(activity.getSupportFragmentManager())
+        );
+    }
+
     @Test
     public void hidesDockAndDisablesSeekbarLiftOnPushedStoryReelAndPreservesPreHideVisibility() {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
         LiquidGlassDock.setRootClipsLayoutIdForTest(TestClipsFragment.ROOT_CLIPS_ID);
+        LiquidGlassDock.setFragmentContainerTagIdForTest(androidx.fragment.R.id.fragment_container_view_tag);
 
         FragmentActivity activity = Robolectric.buildActivity(FragmentActivity.class).setup().get();
+        installTestFragmentHooks(activity);
         FrameLayout root = new FrameLayout(activity);
         FrameLayout fragContainer = new FrameLayout(activity);
         fragContainer.setId(0x7f0a1001);
@@ -675,8 +735,10 @@ public class LiquidGlassDockTest {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
         LiquidGlassDock.setRootClipsLayoutIdForTest(TestClipsFragment.ROOT_CLIPS_ID);
+        LiquidGlassDock.setFragmentContainerTagIdForTest(androidx.fragment.R.id.fragment_container_view_tag);
 
         FragmentActivity activity = Robolectric.buildActivity(FragmentActivity.class).setup().get();
+        installTestFragmentHooks(activity);
         FrameLayout root = new FrameLayout(activity);
         FrameLayout fragContainer = new FrameLayout(activity);
         fragContainer.setId(0x7f0a1001);
