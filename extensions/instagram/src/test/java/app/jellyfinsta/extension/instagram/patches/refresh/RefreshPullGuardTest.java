@@ -144,12 +144,44 @@ public class RefreshPullGuardTest {
     public void homePullRespectsCustomTimerSlider() {
         SharedPref.setStringPref(Settings.REFRESH_UNDO_TIMEOUT.key, "8");
         SharedPref.flush();
-        assertEquals(8000L, RefreshPullGuard.getUndoTimeoutMs());
+        long expectedTimeout = RefreshPullGuard.getUndoTimeoutMs();
+        assertEquals(8000L, expectedTimeout);
         sourceIdRef.set(RefreshPullGuard.HOME_SOURCE_ID);
 
+        long startMs = SystemClock.uptimeMillis();
+        final long[] firedAtMs = {-1L};
+        RefreshPullGuard.setTestBridge(new RefreshPullGuard.TestBridge() {
+            @Nullable
+            @Override
+            public String getRefreshSourceId(@Nullable View view) {
+                return sourceIdRef.get();
+            }
+
+            @Override
+            public void invokeRefreshableListener(@Nullable Object listener) {
+                firedAtMs[0] = SystemClock.uptimeMillis();
+                refreshableCalls.incrementAndGet();
+            }
+
+            @Override
+            public void invokeSwipeRefreshListener(@Nullable Object listener) {
+                swipeCalls.incrementAndGet();
+            }
+        });
+
         assertTrue(RefreshPullGuard.interceptRefreshablePull(homeRefreshView, new Object()));
+        long afterPostMs = SystemClock.uptimeMillis();
+        long nextTaskMs = Shadows.shadowOf(Looper.getMainLooper()).getNextScheduledTaskTime().toMillis();
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000));
-        assertEquals("Should still be waiting at 5000ms (timeout=" + RefreshPullGuard.getUndoTimeoutMs() + ")", 0, refreshableCalls.get());
+        long after5sMs = SystemClock.uptimeMillis();
+        assertEquals(
+                "start=" + startMs + ", afterPost=" + afterPostMs + ", nextTask=" + nextTaskMs
+                        + ", after5s=" + after5sMs + ", firedAt=" + firedAtMs[0]
+                        + ", timeout=" + expectedTimeout
+                        + ", firedDelta=" + (firedAtMs[0] - afterPostMs),
+                0,
+                refreshableCalls.get()
+        );
 
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3000));
         assertEquals(1, refreshableCalls.get());
