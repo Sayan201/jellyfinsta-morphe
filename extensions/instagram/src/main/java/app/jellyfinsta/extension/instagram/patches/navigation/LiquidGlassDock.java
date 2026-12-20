@@ -90,6 +90,8 @@ public final class LiquidGlassDock {
     private static volatile Method getParentFmMethod;
     private static volatile boolean resolvedGetChildFm;
     private static volatile Method getChildFmMethod;
+    private static volatile boolean resolvedIsInBackStack;
+    private static volatile Method isInBackStackMethod;
     private static final Set<Class<?>> KNOWN_TAB_HOST_CLASSES =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Set<Class<?>> KNOWN_CLIPS_FRAGMENT_CLASSES =
@@ -1128,8 +1130,16 @@ public final class LiquidGlassDock {
 
     private static boolean isFragmentInBackStack(@NonNull Fragment f) {
         try {
-            return f.isInBackStack();
+            if (!resolvedIsInBackStack) {
+                Method m = Fragment.class.getDeclaredMethod("isInBackStack");
+                m.setAccessible(true);
+                isInBackStackMethod = m;
+                resolvedIsInBackStack = true;
+            }
+            Method m = isInBackStackMethod;
+            return m != null && Boolean.TRUE.equals(m.invoke(f));
         } catch (Throwable ignored) {
+            resolvedIsInBackStack = true;
             return false;
         }
     }
