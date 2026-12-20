@@ -363,10 +363,11 @@ public final class LiquidGlassDock {
 
     public static boolean isTouchInDockTopGuard(@Nullable View childView, @Nullable MotionEvent event) {
         if (childView == null || event == null || !Pref.liquidGlassDock()) return false;
-        DockController controller = findControllerForChild(childView);
+        ViewParent parent = childView.getParent();
+        if (!(parent instanceof ViewGroup)) return false;
+        View tabBar = (View) parent;
+        DockController controller = CONTROLLERS.get(tabBar);
         if (controller == null) return false;
-        View tabBar = controller.tabBarRef.get();
-        if (!(tabBar instanceof ViewGroup)) return false;
         return !controller.isTouchInsideDockSurface(tabBar, childView, event, false);
     }
 
