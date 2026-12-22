@@ -1,3 +1,9 @@
+## [3.17.1](https://github.com/Sayan201/jellyfinsta-morphe/compare/v3.17.0...v3.17.1) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **LiquidGlassDock:** keep dock hidden on Story-opened Reels while keeping Home-feed Reels visible and lifted ([96f9659](https://github.com/Sayan201/jellyfinsta-morphe/commit/96f96598d7daf9343481f302b26f155d59d3283c))
+
 ## [3.17.0](https://github.com/Sayan201/jellyfinsta-morphe/compare/v3.16.1...v3.17.0) (2026-12-22)
 
 ### 🐛 Bug Fixes
