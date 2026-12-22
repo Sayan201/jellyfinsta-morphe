@@ -632,7 +632,7 @@ public class LiquidGlassDockTest {
     }
 
     @Test
-    public void hidesDockAndDisablesSeekbarLiftOnPushedStoryReelAndPreservesPreHideVisibility() {
+    public void keepsDockVisibleAndLiftsContentOnPushedStoryAndFeedReels() {
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK.key, true);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_EDGE_TO_EDGE.key, false);
         SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_REELS_LIFT.key, true);
@@ -666,7 +666,8 @@ public class LiquidGlassDockTest {
         assertEquals(View.GONE, storyVis);
         tabBar.setVisibility(storyVis);
 
-        // Tapping "Watch full reel" pushes a Clips fragment onto the Home tab backstack
+        // Tapping "Watch full reel" pushes a Clips fragment onto the Home tab backstack:
+        // dock must show and lift overlay, scrubber, and content inset just like the Reels tab
         TestClipsFragment pushedReel = new TestClipsFragment();
         homeTabHost.getChildFragmentManager()
                 .beginTransaction()
@@ -675,22 +676,28 @@ public class LiquidGlassDockTest {
                 .commit();
         homeTabHost.getChildFragmentManager().executePendingTransactions();
 
-        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
-        assertEquals(View.GONE, tabBar.getVisibility());
-        // Native attempt by pushed Reel to show tabBar must be suppressed to GONE
-        assertEquals(View.GONE, LiquidGlassDock.onNativeTabBarVisibilityRequested(activity, View.VISIBLE));
-        // Seekbar, overlay, and content inset must stay at stock positions (no dock gap)
+        assertTrue(LiquidGlassDock.isPushedReelActiveFor(activity));
+        assertFalse(LiquidGlassDock.isDockHiddenFor(activity));
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
+        // Native attempt to hide tabBar while pushed Reel is active is kept VISIBLE
+        assertEquals(View.VISIBLE, LiquidGlassDock.onNativeTabBarVisibilityRequested(activity, View.GONE));
         long pxTag = 0x7ff9000000000000L;
-        assertEquals(pxTag, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
-        assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
-        assertEquals(180, LiquidGlassDock.adjustFloatingContentInset(activity, 180));
+        assertEquals(pxTag | 204L, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        assertEquals(200, LiquidGlassDock.adjustFloatingContentInset(activity, 180));
 
-        // Navigating back to Stories must keep tabBar GONE (does not unhide dock over Story)
+        // Even if tabBar hasn't flipped back to VISIBLE yet during Story -> Reel transition, lift still applies
+        tabBar.setVisibility(View.GONE);
+        assertEquals(pxTag | 204L, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        tabBar.setVisibility(View.VISIBLE);
+
+        // Navigating back to Stories restores pre-reel GONE visibility (does not leave dock over Story)
         homeTabHost.getChildFragmentManager().popBackStackImmediate();
-        assertFalse(LiquidGlassDock.isPushedReelHiddenFor(activity));
+        assertFalse(LiquidGlassDock.isPushedReelActiveFor(activity));
         assertEquals(View.GONE, tabBar.getVisibility());
 
-        // Returning from Stories to Feed allows native VISIBLE again, and pushing a Reel from Feed restores VISIBLE on pop
+        // Returning from Stories to Feed allows native VISIBLE again, and pushing a Reel from Feed keeps dock visible & lifted
         int feedVis = LiquidGlassDock.onNativeTabBarVisibilityRequested(activity, View.VISIBLE);
         assertEquals(View.VISIBLE, feedVis);
         tabBar.setVisibility(feedVis);
@@ -702,11 +709,24 @@ public class LiquidGlassDockTest {
                 .addToBackStack("feed_reel")
                 .commit();
         homeTabHost.getChildFragmentManager().executePendingTransactions();
-        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
-        assertEquals(View.GONE, tabBar.getVisibility());
-        assertEquals(pxTag, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        assertTrue(LiquidGlassDock.isPushedReelActiveFor(activity));
+        assertFalse(LiquidGlassDock.isDockHiddenFor(activity));
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
+        assertEquals(pxTag | 204L, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        assertEquals(200, LiquidGlassDock.adjustFloatingContentInset(activity, 180));
 
-        // Pushing an opaque fragment (e.g. Profile) stops the pushed Reel and allows the dock to show again
+        // Hidden background Reels tab root_clips_layout with bottom padding must not cancel the pushed Reel lift
+        FrameLayout backgroundRootClips = new FrameLayout(activity);
+        backgroundRootClips.setId(TestClipsFragment.ROOT_CLIPS_ID);
+        backgroundRootClips.setPadding(0, 0, 0, 196);
+        backgroundRootClips.layout(0, 0, 1080, 2400);
+        fragContainer.addView(backgroundRootClips, 0);
+        assertEquals(pxTag | 204L, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
+        fragContainer.removeView(backgroundRootClips);
+
+        // Opening an opaque fragment (e.g. Profile) stops the pushed Reel while keeping Feed's VISIBLE dock
         TestPlainFragment profileFrag = new TestPlainFragment();
         homeTabHost.getChildFragmentManager()
                 .beginTransaction()
@@ -714,16 +734,17 @@ public class LiquidGlassDockTest {
                 .addToBackStack("profile")
                 .commit();
         homeTabHost.getChildFragmentManager().executePendingTransactions();
-        assertFalse(LiquidGlassDock.isPushedReelHiddenFor(activity));
+        assertFalse(LiquidGlassDock.isPushedReelActiveFor(activity));
         assertEquals(View.VISIBLE, tabBar.getVisibility());
 
-        // Popping Profile back to the pushed Reel hides the dock again; popping Reel restores Feed's VISIBLE dock
+        // Popping Profile back to the pushed Reel keeps dock visible & lifted; popping Reel restores Feed's VISIBLE dock
         homeTabHost.getChildFragmentManager().popBackStackImmediate();
-        assertTrue(LiquidGlassDock.isPushedReelHiddenFor(activity));
-        assertEquals(View.GONE, tabBar.getVisibility());
+        assertTrue(LiquidGlassDock.isPushedReelActiveFor(activity));
+        assertEquals(View.VISIBLE, tabBar.getVisibility());
+        assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
 
         homeTabHost.getChildFragmentManager().popBackStackImmediate();
-        assertFalse(LiquidGlassDock.isPushedReelHiddenFor(activity));
+        assertFalse(LiquidGlassDock.isPushedReelActiveFor(activity));
         assertEquals(View.VISIBLE, tabBar.getVisibility());
     }
 
@@ -763,7 +784,7 @@ public class LiquidGlassDockTest {
                 .add(TestTabHostFragment.CHILD_CONTAINER_ID, rootReelsTab)
                 .commitNow();
 
-        assertFalse(LiquidGlassDock.isPushedReelHiddenFor(activity));
+        assertFalse(LiquidGlassDock.isPushedReelActiveFor(activity));
         assertEquals(View.VISIBLE, tabBar.getVisibility());
         long pxTag = 0x7ff9000000000000L;
         assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
