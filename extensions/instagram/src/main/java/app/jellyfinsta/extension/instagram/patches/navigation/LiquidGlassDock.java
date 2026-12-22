@@ -635,8 +635,10 @@ public final class LiquidGlassDock {
 
     /**
      * Guards Instagram's native {@code MainTabUtil.setTabBarVisibility(Activity, int)} so that
-     * Settings screens keep the dock hidden and pushed Reels (from Home feed or Stories/Status)
-     * keep the dock visible while recording Instagram's own visibility preference (e.g., {@code View.GONE} on Stories).
+     * Settings screens and Story-opened pushed Reels (where {@code tabBar} was {@code GONE}
+     * before entering and an inline {@code "Add comment..."} bar occupies the bottom) keep the
+     * dock hidden, while Home-feed pushed Reels (where {@code tabBar} was {@code VISIBLE})
+     * keep the dock visible. Always records Instagram's own visibility preference.
      */
     public static int onNativeTabBarVisibilityRequested(@Nullable Activity activity, int requestedVisibility) {
         if (activity == null || !Pref.liquidGlassDock()) {
@@ -647,7 +649,7 @@ public final class LiquidGlassDock {
                 LAST_NATIVE_TAB_BAR_VISIBILITY.put(activity, requestedVisibility);
             }
         }
-        if (isSettingsHiddenFor(activity)) {
+        if (isDockHiddenFor(activity)) {
             return View.GONE;
         }
         if (isPushedReelActiveFor(activity)) {
@@ -721,6 +723,18 @@ public final class LiquidGlassDock {
     ) {
         if (fragment == null || activity == null || !Pref.liquidGlassDock()) return;
         synchronized (ACTIVE_SETTINGS_SCREENS) {
+            if (active && !PRE_PUSHED_REEL_TAB_BAR_VISIBILITY.containsKey(activity)) {
+                int preVis;
+                if (Boolean.TRUE.equals(DOCK_HIDDEN_BY_POLICY.get(activity))
+                        && PRE_HIDE_TAB_BAR_VISIBILITY.containsKey(activity)) {
+                    Integer saved = PRE_HIDE_TAB_BAR_VISIBILITY.get(activity);
+                    preVis = saved != null ? saved : View.VISIBLE;
+                } else {
+                    preVis = resolvePreHideVisibility(activity);
+                }
+                PRE_PUSHED_REEL_TAB_BAR_VISIBILITY.put(activity, preVis);
+                DOCK_SHOWN_FOR_PUSHED_REEL.put(activity, preVis == View.VISIBLE);
+            }
             if (tabHost != null) {
                 ACTIVE_TAB_HOSTS.put(activity, new WeakReference<>(tabHost));
             }
@@ -781,8 +795,18 @@ public final class LiquidGlassDock {
         return false;
     }
 
+    static boolean isPushedReelHiddenFor(@Nullable Activity activity) {
+        if (activity == null || !Pref.liquidGlassDock() || !isPushedReelActiveFor(activity)) {
+            return false;
+        }
+        synchronized (ACTIVE_SETTINGS_SCREENS) {
+            Integer preVis = PRE_PUSHED_REEL_TAB_BAR_VISIBILITY.get(activity);
+            return preVis != null && preVis != View.VISIBLE;
+        }
+    }
+
     public static boolean isDockHiddenFor(@Nullable Activity activity) {
-        return isSettingsHiddenFor(activity);
+        return isSettingsHiddenFor(activity) || isPushedReelHiddenFor(activity);
     }
 
     static void setRootClipsLayoutIdForTest(int id) {
@@ -828,14 +852,19 @@ public final class LiquidGlassDock {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         boolean settingsHidden = isSettingsHiddenFor(activity);
         boolean pushedReelActive = isPushedReelActiveFor(activity);
+        boolean pushedReelHidden = pushedReelActive && isPushedReelHiddenFor(activity);
         try {
-            if (settingsHidden) {
+            if (settingsHidden || pushedReelHidden) {
                 synchronized (ACTIVE_SETTINGS_SCREENS) {
                     if (!Boolean.TRUE.equals(DOCK_HIDDEN_BY_POLICY.get(activity))) {
                         PRE_HIDE_TAB_BAR_VISIBILITY.put(activity, resolvePreHideVisibility(activity));
                         DOCK_HIDDEN_BY_POLICY.put(activity, Boolean.TRUE);
                     }
-                    SETTINGS_HIDDEN_BY_DOCK.put(activity, Boolean.TRUE);
+                    if (settingsHidden) {
+                        SETTINGS_HIDDEN_BY_DOCK.put(activity, Boolean.TRUE);
+                    } else {
+                        SETTINGS_HIDDEN_BY_DOCK.remove(activity);
+                    }
                 }
                 setNativeTabBarVisibilityInternal(activity, View.GONE);
                 View tabBar = findTrackedTabBarFor(activity);
@@ -873,16 +902,18 @@ public final class LiquidGlassDock {
                 Integer prePushedReelVis;
                 boolean wasHidden;
                 boolean wasShownForPushedReel;
+                boolean hadPushedReelPreVis;
                 synchronized (ACTIVE_SETTINGS_SCREENS) {
                     SETTINGS_HIDDEN_BY_DOCK.remove(activity);
                     wasHidden = Boolean.TRUE.equals(DOCK_HIDDEN_BY_POLICY.remove(activity));
                     preHideVis = PRE_HIDE_TAB_BAR_VISIBILITY.remove(activity);
                     wasShownForPushedReel = Boolean.TRUE.equals(DOCK_SHOWN_FOR_PUSHED_REEL.remove(activity));
+                    hadPushedReelPreVis = PRE_PUSHED_REEL_TAB_BAR_VISIBILITY.containsKey(activity);
                     prePushedReelVis = PRE_PUSHED_REEL_TAB_BAR_VISIBILITY.remove(activity);
                 }
-                if (wasHidden || wasShownForPushedReel) {
+                if (wasHidden || wasShownForPushedReel || hadPushedReelPreVis) {
                     int restoreVis;
-                    if (wasShownForPushedReel && prePushedReelVis != null) {
+                    if (prePushedReelVis != null) {
                         restoreVis = prePushedReelVis;
                     } else if (preHideVis != null) {
                         restoreVis = preHideVis;
