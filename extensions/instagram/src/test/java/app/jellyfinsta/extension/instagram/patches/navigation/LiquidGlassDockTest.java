@@ -790,4 +790,34 @@ public class LiquidGlassDockTest {
         assertEquals(pxTag | 197L, LiquidGlassDock.adjustReelsScrubberBottomDimen(pxTag));
         assertEquals(pxTag | 204L, LiquidGlassDock.adjustReelsOverlayBottomDimen(pxTag));
     }
+
+    @Test
+    public void premiumGlassSettingDefaultsOffAndUsesDispersionShaderAndClearerWash() {
+        assertFalse(Settings.LIQUID_GLASS_DOCK_PREMIUM_GLASS.defaultValue);
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_PREMIUM_GLASS.key, false);
+        LiquidGlassDock.GlassConfig standard = LiquidGlassDock.readConfig();
+        assertFalse(standard.premiumGlass);
+
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_PREMIUM_GLASS.key, true);
+        LiquidGlassDock.GlassConfig premium = LiquidGlassDock.readConfig();
+        assertTrue(premium.premiumGlass);
+        assertTrue(standard.signature() != premium.signature());
+
+        // Clearer tint when Premium Glass is enabled
+        int stdDarkAlpha = Color.alpha(LiquidGlassDock.computeDockWashColor(true, 0.2f, false));
+        int premDarkAlpha = Color.alpha(LiquidGlassDock.computeDockWashColor(true, 0.2f, true));
+        assertTrue(premDarkAlpha < stdDarkAlpha);
+
+        int stdLightAlpha = Color.alpha(LiquidGlassDock.computeDockWashColor(false, 0.2f, false));
+        int premLightAlpha = Color.alpha(LiquidGlassDock.computeDockWashColor(false, 0.2f, true));
+        assertTrue(premLightAlpha < stdLightAlpha);
+
+        // Separate shader keeps the standard shader intact while adding YouPlay dispersion + vibrancy
+        assertTrue(LiquidGlassDock.LIQUID_GLASS_PREMIUM_REFRACTION_AGSL.contains("uDispersion"));
+        assertTrue(LiquidGlassDock.LIQUID_GLASS_PREMIUM_REFRACTION_AGSL.contains("circleMap"));
+        assertTrue(LiquidGlassDock.LIQUID_GLASS_PREMIUM_REFRACTION_AGSL.contains("1.55"));
+        assertFalse(LiquidGlassDock.LIQUID_GLASS_REFRACTION_AGSL.contains("uDispersion"));
+
+        SharedPref.setBooleanPref(Settings.LIQUID_GLASS_DOCK_PREMIUM_GLASS.key, false);
+    }
 }
